@@ -1,0 +1,17 @@
+# Allowlist: only code and docs are published. Game assets, downloads, renders and scenes stay local.
+/*
+!/.gitignore
+!/README.md
+!/package.json
+!/package-lock.json
+!/docs/
+!/pipeline/
+!/demo/
+!/assets/
+/assets/*
+!/assets/README.txt
+
+/demo/*
+!/demo/*.py
+
+__pycache__/
