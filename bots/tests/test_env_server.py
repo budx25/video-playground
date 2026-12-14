@@ -44,3 +44,10 @@ def test_ticks_advance_past_pause_when_empty(server):
         for _ in range(1300):
             t = env.step(zero_actions(0)).tick
         assert t == t0 + 1300
+
+
+def test_all_timings_reported(server):
+    with BotEnv(1, [(0, "overworld_army"), (1, "overworld_army")], launch=False) as env:
+        env.step(zero_actions(2))
+        timings = env.step(zero_actions(2)).timings
+        assert all(0 < t < 1e6 for t in timings), timings

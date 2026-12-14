@@ -30,6 +30,7 @@ public final class Lockstep {
     private static boolean dropping; // after a protocol error, ignore frames until the connection's DISCONNECTED
     private static boolean stepped;
     private static long tickStartNanos;
+    private static float msActions;
 
     private Lockstep() {}
 
@@ -49,8 +50,10 @@ public final class Lockstep {
                 if (server instanceof DedicatedServer dedicated) dedicated.handleConsoleInputs();
                 continue;
             }
+            long stepStartNanos = System.nanoTime();
             if (handle(server, frame)) {
                 stepped = true;
+                msActions = (System.nanoTime() - stepStartNanos) / 1e6f;
                 tickStartNanos = System.nanoTime();
                 return;
             }
@@ -62,9 +65,11 @@ public final class Lockstep {
         stepped = false; // tickServer can leave through several returns; answer each STEP once
         float msTick = (System.nanoTime() - tickStartNanos) / 1e6f;
         List<FakeBot> bots = ArenaManager.bots();
+        long obsStartNanos = System.nanoTime();
         float[] obs = new float[bots.size() * ObsLayout.DIM];
         for (int i = 0; i < bots.size(); i++) ObsBuilder.build(bots.get(i), i, obs, i * ObsLayout.DIM);
-        Bridge.send(Protocol.OBS, Protocol.encodeObs(server.getTickCount(), 0f, msTick, 0f, obs));
+        float msObs = (System.nanoTime() - obsStartNanos) / 1e6f;
+        Bridge.send(Protocol.OBS, Protocol.encodeObs(server.getTickCount(), msActions, msTick, msObs, obs));
     }
 
     /** Returns true when the frame was a valid STEP. */
