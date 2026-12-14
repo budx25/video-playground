@@ -25,7 +25,17 @@ public final class ObsLayout {
         Map.entry("self_selected_slot", 9),   // one-hot
         Map.entry("self_cooldowns", 3),       // wind_charge, ender_pearl, shield; 0..1
         Map.entry("self_using_item", 1),
-        Map.entry("self_effects", 6));        // speed, slowness, strength, weakness, resistance, fire_resistance
+        Map.entry("self_effects", 6),         // speed, slowness, strength, weakness, resistance, fire_resistance
+        Map.entry("inv_items", 14 * ObsBuilder.ITEM),     // hotbar 0-8, offhand, head, chest, legs, feet
+        Map.entry("others", K * ObsBuilder.OTHER),        // same arena only, nearest first, zero-padded
+        Map.entry("entities", M * ObsBuilder.ENTITY),     // visible, within 32 blocks, nearest first
+        Map.entry("voxels", 7 * 7 * 7),                   // BlockClasses; index ((dy+4)*7 + (dz+3))*7 + (dx+3)
+        Map.entry("ev_damage_dealt", 1),      // /20, since the last observation
+        Map.entry("ev_damage_taken", 1),      // /20
+        Map.entry("ev_died", 1),              // stays 1 until the arena resets
+        Map.entry("ev_kills", 1));
+    public static final List<String> ENTITY_TYPES = List.of("none", "arrow", "wind_charge", "firework_rocket",
+        "ender_pearl", "tnt", "tnt_minecart", "minecart", "other");
 
     public static final int DIM;
     public static final String JSON;
@@ -39,9 +49,13 @@ public final class ObsLayout {
             offset += field.getValue();
         }
         DIM = offset;
-        JSON = "{\"fields\": {" + fields + "}, \"item_vocab\": [], \"entity_types\": [], \"block_classes\": [], \"K\": "
-            + K + ", \"M\": " + M + "}";
+        JSON = "{\"fields\": {" + fields + "}, \"item_vocab\": " + names(ItemVocab.NAMES) + ", \"entity_types\": "
+            + names(ENTITY_TYPES) + ", \"block_classes\": " + names(BlockClasses.NAMES) + ", \"K\": " + K + ", \"M\": " + M + "}";
     }
 
     private ObsLayout() {}
+
+    private static String names(List<String> names) {
+        return "[\"" + String.join("\", \"", names) + "\"]";
+    }
 }

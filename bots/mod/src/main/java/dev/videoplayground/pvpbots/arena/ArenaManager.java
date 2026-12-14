@@ -38,7 +38,7 @@ public final class ArenaManager {
             int i = arena * n + slot;
             String name = "b" + arena + "_" + slot;
             bots[i] = FakeBot.spawn(server, server.overworld(), name,
-                Arena.spawnPos(arena, slot, n), Arena.spawnYaw(slot, n));
+                Arena.spawnPos(arena, slot, n), Arena.spawnYaw(slot, n), n);
             for (String command : Kits.commands(config.kits()[slot])) run(server, command.replace("@bot", name));
         }
     }
@@ -56,6 +56,14 @@ public final class ArenaManager {
 
     public static int arenaOf(int bot) {
         return bot / config.botsPerArena();
+    }
+
+    public static int botsPerArena() {
+        return config.botsPerArena();
+    }
+
+    public static int teamOf(int bot) {
+        return config.teams()[bot % config.botsPerArena()];
     }
 
     public static Vec3 center(int arena) {

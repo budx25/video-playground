@@ -3,6 +3,8 @@
 package dev.videoplayground.pvpbots.bot;
 
 import com.mojang.authlib.GameProfile;
+import dev.videoplayground.pvpbots.obs.Events;
+import dev.videoplayground.pvpbots.obs.Memory;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
@@ -16,14 +18,18 @@ import net.minecraft.world.phys.Vec3;
 public class FakeBot extends ServerPlayer {
     /** Minecraft.missTime: ticks left before an attack click counts again after a miss. */
     public int missTime;
+    public final Events events = new Events();
+    /** Of the other players in this bot's arena, keyed by slot. */
+    public final Memory memory;
 
-    private FakeBot(MinecraftServer server, ServerLevel level, GameProfile profile) {
+    private FakeBot(MinecraftServer server, ServerLevel level, GameProfile profile, int arenaSlots) {
         super(server, level, profile, ClientInformation.createDefault());
+        memory = new Memory(arenaSlots);
     }
 
-    public static FakeBot spawn(MinecraftServer server, ServerLevel level, String name, Vec3 pos, float yaw) {
+    public static FakeBot spawn(MinecraftServer server, ServerLevel level, String name, Vec3 pos, float yaw, int arenaSlots) {
         GameProfile profile = new GameProfile(UUIDUtil.createOfflinePlayerUUID(name), name);
-        FakeBot bot = new FakeBot(server, level, profile);
+        FakeBot bot = new FakeBot(server, level, profile, arenaSlots);
         bot.snapTo(pos.x, pos.y, pos.z, yaw, 0f); // placeNewPlayer adds the player where it already stands
         server.getPlayerList().placeNewPlayer(new FakeConnection(), bot,
             new CommonListenerCookie(profile, 0, bot.clientInformation(), false));
