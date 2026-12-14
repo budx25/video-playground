@@ -122,14 +122,30 @@ def test_no_attack_while_using_item(server):
 def test_attack_miss_cooldown(server):
     with two_bots() as env:
         face_off(env, -1.0, 4.5)         # 5.5 apart: out of reach
-        attack(env)                      # a miss starts the 10-tick miss cooldown
+        a = zero_actions(2)
+        a["flags"][0] = ATTACK
+        env.step(a)                      # a miss starts the 10-tick miss cooldown
         env.command("tp b0_1 0.5 100 1.5 180 0")
-        obs = attack(env)
+        env.step(a)                      # button still held: ignored
+        obs = env.step(zero_actions(2)).obs
         assert obs[1, env.layout["self_health"]][0] == 1.0
-        for _ in range(10):
-            env.step(zero_actions(2))
-        obs = attack(env)
+        obs = attack(env)                # released for a tick: the cooldown is gone
         assert obs[1, env.layout["self_health"]][0] < 1.0
+
+
+def test_no_attack_in_the_tick_a_hotbar_switch_ends_a_use(server):
+    with two_bots() as env:
+        face_off(env, -1.0, 1.5)
+        a = zero_actions(2)
+        a["hotbar"][0] = 8
+        a["use"][0] = 1                  # b0_0 starts eating a golden apple
+        assert env.step(a).obs[0, env.layout["self_using_item"]][0] == 1
+        a = zero_actions(2)
+        a["hotbar"][0] = 0
+        a["flags"][0] = ATTACK           # back to the sword and hit, in one tick
+        env.step(a)
+        obs = env.step(zero_actions(2)).obs
+        assert obs[1, env.layout["self_health"]][0] == 1.0
 
 
 def horizontal_speed(obs, env, bot):
@@ -154,9 +170,9 @@ def test_walk_speed_matches_client(server):
         a["strafe"][1] = 1               # b0_1 walks diagonally
         positions = [env.step(a).obs[:, env.layout["self_pos"]] for _ in range(20)]
         per_tick = np.linalg.norm(positions[19] - positions[9], axis=1) / 10
-        # 1.21.11 client: straight input is 0.98 (modifyInput) * 0.98 (applyInput); modifyInputSpeedForSquareMovement
-        # stretches a diagonal to length 1 before applyInput. Times 0.1 speed over (1 - 0.546 ground friction).
-        assert np.allclose(per_tick, [0.98 * 0.98 * 0.1 / (1 - 0.546), 0.98 * 0.1 / (1 - 0.546)], atol=0.002)
+        # 1.21.11 client: input 0.98 straight (4.317 m/s); modifyInput's square-movement step stretches a diagonal
+        # back to length 1 after its 0.98. Times 0.1 speed over (1 - 0.546 ground friction).
+        assert np.allclose(per_tick, [0.98 * 0.1 / (1 - 0.546), 0.1 / (1 - 0.546)], atol=0.001)
 
 
 def test_use_on_block_behind_entity_does_nothing(server):

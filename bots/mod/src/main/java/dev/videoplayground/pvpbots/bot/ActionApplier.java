@@ -41,19 +41,22 @@ public final class ActionApplier {
     public static void apply(FakeBot bot, BotAction a) {
         if (bot == null || !bot.isAlive()) return;
         ServerGamePacketListenerImpl net = bot.connection;
+        // Read before hotbar and swap: on the server they stop a use, but the client still sees one this tick.
+        boolean wasUsing = bot.isUsingItem();
         look(bot, a);
         if (a.hotbar() >= 0 && a.hotbar() != bot.getInventory().getSelectedSlot()) {
             net.handleSetCarriedItem(new ServerboundSetCarriedItemPacket(a.hotbar()));
         }
         if (a.swapOffhand()) playerAction(net, ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND);
         // handleKeybinds drops attack and use clicks while an item is in use; startAttack also waits out missTime.
-        boolean attack = a.attack() && !bot.isUsingItem() && bot.missTime <= 0
+        boolean attack = a.attack() && !wasUsing && bot.missTime <= 0
             && !bot.cannotAttackWithItem(bot.getMainHandItem(), 0);
-        boolean use = a.use() == 1 && !bot.isUsingItem();
+        boolean use = a.use() == 1 && !wasUsing;
         HitResult crosshair = attack || use ? crosshair(bot) : null;
         if (attack) attack(bot, net, crosshair, a.sneak());
         if (use) use(bot, net, crosshair);
         else if (a.use() == 2) playerAction(net, ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM);
+        if (!a.attack()) bot.missTime = 0; // continueAttack(false): the cooldown lasts only while the button is held
         move(bot, net, a);
         if (a.startElytra() && !bot.isFallFlying() && !bot.onGround() && !bot.isPassenger() && !bot.onClimbable()) {
             net.handlePlayerCommand(new ServerboundPlayerCommandPacket(bot, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
@@ -77,11 +80,11 @@ public final class ActionApplier {
         Input input = new Input(forward > 0, forward < 0, strafe < 0, strafe > 0, a.jump(), a.sneak(), a.sprint());
         if (!input.equals(bot.getLastClientInput())) net.handlePlayerInput(new ServerboundPlayerInputPacket(input)); // sets shift
         boolean using = bot.isUsingItem();
-        float scale = 0.98f; // LivingEntity.applyInput scales by 0.98 again, on the client too
+        // The client's modifyInput applies 0.98 once; here LivingEntity.applyInput does, and moveRelative caps a
+        // diagonal at length 1 as modifyInputSpeedForSquareMovement does.
+        float scale = 1f;
         if (using && !bot.isPassenger()) scale *= bot.getUseItem().getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).speedMultiplier();
         if (a.sneak()) scale *= (float) bot.getAttributeValue(Attributes.SNEAKING_SPEED); // 0.3 unless Swift Sneak
-        // KeyboardInput normalizes the key vector; modifyInputSpeedForSquareMovement stretches a diagonal back toward the square.
-        if (forward != 0 && strafe != 0) scale = Math.min(scale * Mth.SQRT_OF_TWO, 1f) / Mth.SQRT_OF_TWO;
         bot.zza = forward * scale;
         bot.xxa = -strafe * scale;
         bot.setJumping(a.jump());
