@@ -28,7 +28,7 @@ class BotEnv:
     def __init__(self, n_arenas: int, slots: list[tuple[int, str]], seed: int = 0,
                  port: int = 25599, launch: bool = True):
         self.n_arenas = n_arenas
-        self.n_bots = len(slots)
+        self.n_bots = n_arenas * len(slots)
         self._proc = server.launch(port) if launch else None
         self.sock = None
         try:

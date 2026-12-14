@@ -55,11 +55,17 @@ class ProtocolTest {
     }
 
     @Test void decodesConfig() throws Exception {
-        byte[] payload = HexFormat.of().parseHex("0200" + "01" + "07000000" + "00" + "01" + "61" + "01" + "02" + "6262");
+        byte[] payload = HexFormat.of().parseHex("0200" + "02" + "07000000" + "00" + "01" + "61" + "01" + "02" + "6262");
         Protocol.Config c = Protocol.decodeConfig(le(payload));
-        assertEquals(2, c.nArenas()); assertEquals(1, c.botsPerArena()); assertEquals(7, c.seed());
+        assertEquals(2, c.nArenas()); assertEquals(2, c.botsPerArena()); assertEquals(7, c.seed());
         assertArrayEquals(new int[] {0, 1}, c.teams());
         assertArrayEquals(new String[] {"a", "bb"}, c.kits());
+    }
+
+    @Test void rejectsTrailingConfigBytes() {
+        // bots_per_arena 1 but two slot records: the second one is trailing garbage
+        byte[] payload = HexFormat.of().parseHex("0200" + "01" + "07000000" + "00" + "01" + "61" + "01" + "02" + "6262");
+        assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeConfig(le(payload)));
     }
 
     @Test void encodesFramesWithoutHeader() {

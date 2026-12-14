@@ -39,7 +39,7 @@ public final class ArenaManager {
             String name = "b" + arena + "_" + slot;
             bots[i] = FakeBot.spawn(server, server.overworld(), name,
                 Arena.spawnPos(arena, slot, n), Arena.spawnYaw(slot, n));
-            for (String command : Kits.commands(config.kits()[i])) run(server, command.replace("@bot", name));
+            for (String command : Kits.commands(config.kits()[slot])) run(server, command.replace("@bot", name));
         }
     }
 

@@ -21,6 +21,7 @@ public final class Protocol {
 
     public record Frame(int type, byte[] payload) {}
     public record Step(boolean[] reset, BotAction[] actions) {}
+    /** teams and kits hold one entry per slot of an arena; every arena uses the same slots. */
     public record Config(int nArenas, int botsPerArena, int seed, int[] teams, String[] kits) {}
 
     private Protocol() {}
@@ -68,15 +69,15 @@ public final class Protocol {
             int nArenas = p.getShort() & 0xFFFF;
             int botsPerArena = p.get() & 0xFF;
             int seed = p.getInt();
-            int n = nArenas * botsPerArena;
-            int[] teams = new int[n];
-            String[] kits = new String[n];
-            for (int i = 0; i < n; i++) {
+            int[] teams = new int[botsPerArena];
+            String[] kits = new String[botsPerArena];
+            for (int i = 0; i < botsPerArena; i++) {
                 teams[i] = p.get() & 0xFF;
                 byte[] kit = new byte[p.get() & 0xFF];
                 p.get(kit);
                 kits[i] = new String(kit, StandardCharsets.UTF_8);
             }
+            if (p.hasRemaining()) throw new ProtocolException("CONFIG has trailing bytes");
             return new Config(nArenas, botsPerArena, seed, teams, kits);
         } catch (BufferUnderflowException e) {
             throw new ProtocolException("truncated CONFIG payload");

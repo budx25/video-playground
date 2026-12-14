@@ -28,9 +28,15 @@ def test_obs_roundtrip():
 
 
 def test_encode_config_layout():
+    # slots are per arena: 2 arenas x 2 slots is bots_per_arena 2 and exactly 2 slot records
     frame = p.encode_config(2, [(0, "a"), (1, "bb")], seed=7)
-    payload = struct.pack("<HBI", 2, 1, 7) + b"\x00\x01a" + b"\x01\x02bb"
+    payload = struct.pack("<HBI", 2, 2, 7) + b"\x00\x01a" + b"\x01\x02bb"
     assert frame == b"BOT1" + bytes([p.CONFIG]) + struct.pack("<I", len(payload)) + payload
+
+
+def test_encode_config_rejects_over_255_slots():
+    with pytest.raises(ValueError):
+        p.encode_config(1, [(0, "a")] * 256, seed=0)
 
 
 def test_encode_cmd():

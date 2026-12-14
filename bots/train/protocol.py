@@ -23,10 +23,10 @@ def _frame(msg_type: int, payload: bytes) -> bytes:
 
 
 def encode_config(n_arenas: int, slots: list[tuple[int, str]], seed: int) -> bytes:
-    bots_per_arena, rem = divmod(len(slots), n_arenas)
-    if rem:
-        raise ValueError("slots must be n_arenas * bots_per_arena long")
-    body = struct.pack("<HBI", n_arenas, bots_per_arena, seed)
+    """slots: one (team, kit) per bot slot of an arena; every arena gets the same slots."""
+    if len(slots) > 255:
+        raise ValueError("at most 255 bots per arena")
+    body = struct.pack("<HBI", n_arenas, len(slots), seed)
     for team, kit in slots:
         k = kit.encode("utf-8")
         body += struct.pack("<BB", team, len(k)) + k
