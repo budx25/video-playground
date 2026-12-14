@@ -2,6 +2,7 @@ package dev.videoplayground.pvpbots.lockstep;
 
 import dev.videoplayground.pvpbots.PvpBots;
 import dev.videoplayground.pvpbots.arena.ArenaManager;
+import dev.videoplayground.pvpbots.bot.ActionApplier;
 import dev.videoplayground.pvpbots.bot.FakeBot;
 import dev.videoplayground.pvpbots.bridge.Bridge;
 import dev.videoplayground.pvpbots.bridge.Protocol;
@@ -116,6 +117,8 @@ public final class Lockstep {
         for (int arena = 0; arena < step.reset().length; arena++) {
             if (step.reset()[arena]) ArenaManager.reset(server, arena);
         }
+        List<FakeBot> bots = ArenaManager.bots();
+        for (int i = 0; i < bots.size(); i++) ActionApplier.apply(bots.get(i), step.actions()[i]);
         return true;
     }
 

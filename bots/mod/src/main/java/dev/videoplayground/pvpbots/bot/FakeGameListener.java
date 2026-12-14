@@ -5,6 +5,9 @@ package dev.videoplayground.pvpbots.bot;
 import java.util.Set;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -26,6 +29,18 @@ public class FakeGameListener extends ServerGamePacketListenerImpl {
     @Override
     public boolean hasClientLoaded() {
         return true;
+    }
+
+    /**
+     * Confirms every server teleport at once, as a client does on receiving it. While one is unconfirmed the listener
+     * ignores the player's block use (awaitingPositionFromClient); placeNewPlayer starts with one.
+     */
+    @Override
+    public void send(Packet<?> packet) {
+        super.send(packet);
+        if (packet instanceof ClientboundPlayerPositionPacket position) {
+            handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(position.id()));
+        }
     }
 
     @Override

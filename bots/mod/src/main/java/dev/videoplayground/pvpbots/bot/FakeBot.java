@@ -25,6 +25,8 @@ public class FakeBot extends ServerPlayer {
         server.getPlayerList().placeNewPlayer(new FakeConnection(), bot,
             new CommonListenerCookie(profile, 0, bot.clientInformation(), false));
         bot.setGameMode(GameType.SURVIVAL);
+        // A standing player's resting fall speed; from zero, the first tick moves nothing and leaves the bot "airborne".
+        bot.setDeltaMovement(0, -0.0784, 0);
         return bot;
     }
 

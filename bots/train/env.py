@@ -32,7 +32,8 @@ class BotEnv:
         self._proc = server.launch(port) if launch else None
         self.sock = None
         try:
-            self.sock = socket.create_connection(("127.0.0.1", port))
+            # A stalled server raises TimeoutError instead of hanging the trainer.
+            self.sock = socket.create_connection(("127.0.0.1", port), timeout=120)
             self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.sock.sendall(protocol.encode_config(n_arenas, slots, seed))
             payload = self._expect(protocol.READY)
@@ -64,6 +65,12 @@ class BotEnv:
         payload = self._expect(protocol.OBS)
         tick, timings, obs = protocol.decode_obs(payload, self.n_bots, self.obs_dim)
         return StepResult(tick, obs, timings)
+
+    def __enter__(self) -> "BotEnv":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
 
     def close(self) -> None:
         if self.sock is not None:
