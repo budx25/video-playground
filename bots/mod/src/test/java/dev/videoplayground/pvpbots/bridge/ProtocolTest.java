@@ -32,6 +32,12 @@ class ProtocolTest {
         assertEquals(10.0f, a.dyaw()); assertEquals(-5.0f, a.dpitch());
     }
 
+    @Test void framesGoldenStep() {
+        byte[] payload = HexFormat.of().parseHex("0100" + "01" + "01ff0901030000002041" + "0000a0c0");
+        byte[] golden = HexFormat.of().parseHex("424f54310511000000010001" + "01ff0901030000002041" + "0000a0c0");
+        assertArrayEquals(golden, Protocol.frame(Protocol.STEP, payload));
+    }
+
     @Test void rejectsBadMagic() {
         byte[] bad = HexFormat.of().parseHex("00000000" + "03" + "00000000");
         assertThrows(Protocol.ProtocolException.class, () -> read(bad));

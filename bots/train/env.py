@@ -1,0 +1,73 @@
+"""Python side of the lockstep bridge: one BotEnv.step() is exactly one server tick."""
+import socket
+from dataclasses import dataclass
+
+import numpy as np
+
+from train import protocol, server
+
+
+class CommandError(RuntimeError):
+    pass
+
+
+@dataclass
+class StepResult:
+    tick: int
+    obs: np.ndarray
+    timings: tuple[float, float, float]  # ms: actions, tick, observation
+
+
+def zero_actions(n_bots: int) -> np.ndarray:
+    actions = np.zeros(n_bots, dtype=protocol.ACTION_DTYPE)
+    actions["hotbar"] = -1
+    return actions
+
+
+class BotEnv:
+    def __init__(self, n_arenas: int, slots: list[tuple[int, str]], seed: int = 0,
+                 port: int = 25599, launch: bool = True):
+        self.n_arenas = n_arenas
+        self.n_bots = len(slots)
+        self._proc = server.launch(port) if launch else None
+        self.sock = None
+        try:
+            self.sock = socket.create_connection(("127.0.0.1", port))
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self.sock.sendall(protocol.encode_config(n_arenas, slots, seed))
+            payload = self._expect(protocol.READY)
+            self.obs_dim, info = protocol.decode_ready(payload)
+        except BaseException:
+            self.close()
+            raise
+        fields = info.pop("fields", {})
+        self.layout = {name: slice(*bounds) for name, bounds in fields.items()}
+        self.meta = info
+
+    def _expect(self, msg_type: int) -> bytes:
+        got, payload = protocol.read_frame(self.sock)
+        if got != msg_type:
+            raise RuntimeError(f"expected frame type {msg_type}, got {got}")
+        return payload
+
+    def command(self, cmd: str) -> int:
+        self.sock.sendall(protocol.encode_cmd(cmd))
+        result, error = protocol.decode_cmd_result(self._expect(protocol.CMD_RESULT))
+        if error:
+            raise CommandError(error)
+        return result
+
+    def step(self, actions: np.ndarray, reset=None) -> StepResult:
+        if reset is None:
+            reset = np.zeros(self.n_arenas, dtype=bool)
+        self.sock.sendall(protocol.encode_step(reset, actions))
+        payload = self._expect(protocol.OBS)
+        tick, timings, obs = protocol.decode_obs(payload, self.n_bots, self.obs_dim)
+        return StepResult(tick, obs, timings)
+
+    def close(self) -> None:
+        if self.sock is not None:
+            self.sock.close()
+        if self._proc is not None:
+            server.stop(self._proc)
+            self._proc = None

@@ -1,0 +1,142 @@
+package dev.videoplayground.pvpbots.lockstep;
+
+import dev.videoplayground.pvpbots.PvpBots;
+import dev.videoplayground.pvpbots.arena.ArenaManager;
+import dev.videoplayground.pvpbots.bridge.Bridge;
+import dev.videoplayground.pvpbots.bridge.Protocol;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.concurrent.TimeUnit;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.server.permissions.LevelBasedPermissionSet;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
+
+/** Blocks the server thread at the start of each tick until Python sends STEP; replies with OBS at the end. */
+public final class Lockstep {
+    private static final boolean TRAIN = "train".equals(System.getenv("PVPBOTS_MODE"));
+    private static final String EMPTY_LAYOUT = "{\"fields\": {}}";
+
+    private static Protocol.Config config;
+    private static boolean dropping; // after a protocol error, ignore frames until the connection's DISCONNECTED
+    private static boolean stepped;
+    private static long tickStartNanos;
+
+    private Lockstep() {}
+
+    public static void beforeTick(MinecraftServer server) {
+        if (!TRAIN) return;
+        stepped = false;
+        while (server.isRunning()) {
+            Protocol.Frame frame;
+            try {
+                frame = Bridge.QUEUE.poll(50, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            if (frame == null) {
+                // The vanilla console is only read later in DedicatedServer.tickServer, so pump it here for `stop`.
+                if (server instanceof DedicatedServer dedicated) dedicated.handleConsoleInputs();
+                continue;
+            }
+            if (handle(server, frame)) {
+                stepped = true;
+                tickStartNanos = System.nanoTime();
+                return;
+            }
+        }
+    }
+
+    public static void afterTick(MinecraftServer server) {
+        if (!TRAIN || !stepped) return;
+        float msTick = (System.nanoTime() - tickStartNanos) / 1e6f;
+        int nBots = ArenaManager.bots().size();
+        Bridge.send(Protocol.OBS, Protocol.encodeObs(server.getTickCount(), 0f, msTick, 0f, new float[nBots * 0]));
+    }
+
+    /** Returns true when the frame was a valid STEP. */
+    private static boolean handle(MinecraftServer server, Protocol.Frame frame) {
+        if (frame == Bridge.DISCONNECTED) {
+            dropClientState();
+            dropping = false;
+            Bridge.disconnectHandled();
+            return false;
+        }
+        if (dropping) return false;
+        try {
+            ByteBuffer payload = ByteBuffer.wrap(frame.payload()).order(ByteOrder.LITTLE_ENDIAN);
+            switch (frame.type()) {
+                case Protocol.CONFIG -> configure(server, Protocol.decodeConfig(payload));
+                case Protocol.CMD -> runCommandAndReply(server, new String(frame.payload(), java.nio.charset.StandardCharsets.UTF_8));
+                case Protocol.STEP -> {
+                    return step(server, payload);
+                }
+                default -> throw new Protocol.ProtocolException("unexpected frame type " + frame.type());
+            }
+        } catch (IOException e) {
+            PvpBots.LOGGER.warn("pvpbots protocol error, closing connection: {}", e.getMessage());
+            dropping = true;
+            dropClientState();
+            Bridge.closeCurrent();
+        }
+        return false;
+    }
+
+    private static void dropClientState() {
+        config = null;
+        ArenaManager.clear();
+    }
+
+    private static void configure(MinecraftServer server, Protocol.Config next) {
+        if (config != null) ArenaManager.clear();
+        config = next;
+        ArenaManager.configure(server, next);
+        server.tickRateManager().setTickRate(10000f);
+        execute(server, "save-off");
+        Bridge.send(Protocol.READY, Protocol.encodeReady(0, EMPTY_LAYOUT));
+    }
+
+    private static boolean step(MinecraftServer server, ByteBuffer payload) throws IOException {
+        if (config == null) throw new Protocol.ProtocolException("STEP before CONFIG");
+        Protocol.Step step = Protocol.decodeStep(payload, config.botsPerArena());
+        if (step.reset().length != config.nArenas()) throw new Protocol.ProtocolException("STEP n_arenas mismatch");
+        if (payload.hasRemaining()) throw new Protocol.ProtocolException("STEP action count mismatch");
+        for (int arena = 0; arena < step.reset().length; arena++) {
+            if (step.reset()[arena]) ArenaManager.reset(server, arena);
+        }
+        return true;
+    }
+
+    private static void runCommandAndReply(MinecraftServer server, String command) {
+        String error = execute(server, command);
+        Bridge.send(Protocol.CMD_RESULT, Protocol.encodeCmdResult(error.isEmpty() ? 0 : -1, error));
+    }
+
+    /** Runs a command as level 4 and returns the failure text ("" on success). */
+    private static String execute(MinecraftServer server, String command) {
+        StringBuilder failure = new StringBuilder();
+        CommandSource capture = new CommandSource() {
+            @Override public void sendSystemMessage(Component message) {
+                if (!failure.isEmpty()) failure.append('\n');
+                failure.append(message.getString());
+            }
+            @Override public boolean acceptsSuccess() { return false; }
+            @Override public boolean acceptsFailure() { return true; }
+            @Override public boolean shouldInformAdmins() { return false; }
+        };
+        CommandSourceStack source = new CommandSourceStack(capture, Vec3.ZERO, Vec2.ZERO, server.overworld(),
+            LevelBasedPermissionSet.OWNER, "pvpbots", Component.literal("pvpbots"), server, null);
+        try {
+            server.getCommands().performPrefixedCommand(source, command);
+        } catch (RuntimeException e) {
+            failure.append(e.toString());
+        }
+        return failure.toString();
+    }
+}

@@ -39,6 +39,11 @@ public final class Protocol {
         return new Frame(type, payload);
     }
 
+    /** Wraps a payload in the 9-byte frame header. */
+    public static byte[] frame(int type, byte[] payload) {
+        return le(9 + payload.length).putInt(MAGIC).put((byte) type).putInt(payload.length).put(payload).array();
+    }
+
     public static Step decodeStep(ByteBuffer p, int botsPerArena) throws ProtocolException {
         try {
             int nArenas = p.getShort() & 0xFFFF;
