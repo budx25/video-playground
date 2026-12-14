@@ -55,6 +55,7 @@ public final class Lockstep {
 
     public static void afterTick(MinecraftServer server) {
         if (!TRAIN || !stepped) return;
+        stepped = false; // tickServer can leave through several returns; answer each STEP once
         float msTick = (System.nanoTime() - tickStartNanos) / 1e6f;
         int nBots = ArenaManager.bots().size();
         Bridge.send(Protocol.OBS, Protocol.encodeObs(server.getTickCount(), 0f, msTick, 0f, new float[nBots * 0]));
@@ -79,8 +80,8 @@ public final class Lockstep {
                 }
                 default -> throw new Protocol.ProtocolException("unexpected frame type " + frame.type());
             }
-        } catch (IOException e) {
-            PvpBots.LOGGER.warn("pvpbots protocol error, closing connection: {}", e.getMessage());
+        } catch (IOException | RuntimeException e) {
+            PvpBots.LOGGER.warn("pvpbots protocol error, closing connection", e);
             dropping = true;
             dropClientState();
             Bridge.closeCurrent();
@@ -114,13 +115,17 @@ public final class Lockstep {
     }
 
     private static void runCommandAndReply(MinecraftServer server, String command) {
-        String error = execute(server, command);
-        Bridge.send(Protocol.CMD_RESULT, Protocol.encodeCmdResult(error.isEmpty() ? 0 : -1, error));
+        CommandOutcome outcome = execute(server, command);
+        Bridge.send(Protocol.CMD_RESULT, Protocol.encodeCmdResult(outcome.result(), outcome.error()));
     }
 
-    /** Runs a command as level 4 and returns the failure text ("" on success). */
-    private static String execute(MinecraftServer server, String command) {
+    private record CommandOutcome(int result, String error) {}
+
+    /** Runs a command as level 4. error is "" on success; result is the command's own integer result. */
+    private static CommandOutcome execute(MinecraftServer server, String command) {
         StringBuilder failure = new StringBuilder();
+        int[] result = {0};
+        boolean[] failed = {false};
         CommandSource capture = new CommandSource() {
             @Override public void sendSystemMessage(Component message) {
                 if (!failure.isEmpty()) failure.append('\n');
@@ -131,12 +136,16 @@ public final class Lockstep {
             @Override public boolean shouldInformAdmins() { return false; }
         };
         CommandSourceStack source = new CommandSourceStack(capture, Vec3.ZERO, Vec2.ZERO, server.overworld(),
-            LevelBasedPermissionSet.OWNER, "pvpbots", Component.literal("pvpbots"), server, null);
+            LevelBasedPermissionSet.OWNER, "pvpbots", Component.literal("pvpbots"), server, null)
+            .withCallback((success, value) -> {
+                if (success) result[0] = value; else failed[0] = true;
+            });
         try {
             server.getCommands().performPrefixedCommand(source, command);
         } catch (RuntimeException e) {
             failure.append(e.toString());
         }
-        return failure.toString();
+        if (failed[0] && failure.isEmpty()) failure.append("command failed");
+        return new CommandOutcome(failure.isEmpty() ? result[0] : -1, failure.toString());
     }
 }

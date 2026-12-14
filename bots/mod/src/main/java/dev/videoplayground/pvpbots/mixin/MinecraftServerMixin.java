@@ -15,7 +15,7 @@ public abstract class MinecraftServerMixin {
         Lockstep.beforeTick((MinecraftServer) (Object) this);
     }
 
-    @Inject(method = "tickServer", at = @At("TAIL"))
+    @Inject(method = "tickServer", at = @At("RETURN"))
     private void pvpbots$afterTick(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
         Lockstep.afterTick((MinecraftServer) (Object) this);
     }

@@ -17,6 +17,7 @@ SERVER_PROPERTIES = {
     "simulation-distance": "3",
     "spawn-protection": "0",
     "sync-chunk-writes": "false",
+    "pause-when-empty-seconds": "0",
 }
 
 
