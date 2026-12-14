@@ -1,5 +1,7 @@
 # PvP fighter bot: design
 
+**Status: approved by the owner on 2026-12-14.** This document is **phase 1** of the fighter. Phase 2 covers escaping, restocking, potions and the other parts of PvP. It gets planned only after phase 1 is done successfully (owner's decision).
+
 Project 1 of 3. Project 2 is the faction war (three armies, territory, attack and defend). Project 3 is battle footage (rendering recorded fights through this repo's Blender pipeline). Both depend on this one. Neither is designed here.
 
 ## Intent
