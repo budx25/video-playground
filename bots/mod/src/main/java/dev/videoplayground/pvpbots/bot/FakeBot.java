@@ -14,6 +14,9 @@ import net.minecraft.world.phys.Vec3;
 
 /** A server-side player with no client. Its physics run in tick(), the way Carpet's fake player does. */
 public class FakeBot extends ServerPlayer {
+    /** Minecraft.missTime: ticks left before an attack click counts again after a miss. */
+    public int missTime;
+
     private FakeBot(MinecraftServer server, ServerLevel level, GameProfile profile) {
         super(server, level, profile, ClientInformation.createDefault());
     }
@@ -43,6 +46,7 @@ public class FakeBot extends ServerPlayer {
         }
         super.tick();
         doTick();
+        if (missTime > 0) missTime--;
     }
 
     @Override

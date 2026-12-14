@@ -32,17 +32,26 @@ def test_turn_is_capped(server):
         assert abs(turned - 45) < 0.5
 
 
-def attack_target_at(env, z0, z1):
-    """Puts b0_0 at z0 facing +z and b0_1 at z1 facing -z, lets attack strength refill, attacks once."""
+def face_off(env, z0, z1):
+    """Puts b0_0 at z0 facing +z and b0_1 at z1 facing -z, then lets attack strength refill."""
     env.step(zero_actions(2))
     env.command(f"tp b0_0 0.5 100 {z0} 0 0")
     env.command(f"tp b0_1 0.5 100 {z1} 180 0")
     for _ in range(20):
         env.step(zero_actions(2))        # attack strength refills
+
+
+def attack(env):
+    """b0_0 attacks once; returns the observation a tick later."""
     a = zero_actions(2)
     a["flags"][0] = ATTACK
     env.step(a)
     return env.step(zero_actions(2)).obs
+
+
+def attack_target_at(env, z0, z1):
+    face_off(env, z0, z1)
+    return attack(env)
 
 
 def test_attack_in_range_damages_target(server):
@@ -75,14 +84,92 @@ def test_shield_raise_and_lower(server):
         assert env.step(a).obs[0, env.layout["self_using_item"]][0] == 0
 
 
+def start_gliding(env):
+    """Gives b0_0 an elytra, checks START_ELYTRA does nothing on the ground, lifts it 20 blocks and starts a glide."""
+    env.step(zero_actions(2))
+    env.command("item replace entity b0_0 armor.chest with minecraft:elytra")
+    a = zero_actions(2)
+    a["flags"][0] = START_ELYTRA
+    assert env.step(a).obs[0, env.layout["self_fall_flying"]][0] == 0    # on the ground: no
+    env.command("execute as b0_0 at @s run tp @s ~ ~20 ~")
+    env.step(zero_actions(2))
+    env.step(zero_actions(2))
+    return env.step(a).obs, a
+
+
 def test_elytra_starts_only_when_falling(server):
     with two_bots() as env:
-        env.step(zero_actions(2))
-        env.command("item replace entity b0_0 armor.chest with minecraft:elytra")
-        a = zero_actions(2)
-        a["flags"][0] = START_ELYTRA
-        assert env.step(a).obs[0, env.layout["self_fall_flying"]][0] == 0    # on the ground: no
-        env.command("execute as b0_0 at @s run tp @s ~ ~20 ~")
-        env.step(zero_actions(2))
-        env.step(zero_actions(2))
+        obs, _ = start_gliding(env)
+        assert obs[0, env.layout["self_fall_flying"]][0] == 1
+
+
+def test_start_elytra_while_gliding_keeps_gliding(server):
+    with two_bots() as env:
+        _, a = start_gliding(env)
         assert env.step(a).obs[0, env.layout["self_fall_flying"]][0] == 1
+
+
+def test_no_attack_while_using_item(server):
+    with two_bots() as env:
+        face_off(env, -1.0, 1.5)
+        a = zero_actions(2)
+        a["use"][0] = 1                  # b0_0 raises its shield
+        assert env.step(a).obs[0, env.layout["self_using_item"]][0] == 1
+        obs = attack(env)
+        assert obs[1, env.layout["self_health"]][0] == 1.0
+
+
+def test_attack_miss_cooldown(server):
+    with two_bots() as env:
+        face_off(env, -1.0, 4.5)         # 5.5 apart: out of reach
+        attack(env)                      # a miss starts the 10-tick miss cooldown
+        env.command("tp b0_1 0.5 100 1.5 180 0")
+        obs = attack(env)
+        assert obs[1, env.layout["self_health"]][0] == 1.0
+        for _ in range(10):
+            env.step(zero_actions(2))
+        obs = attack(env)
+        assert obs[1, env.layout["self_health"]][0] < 1.0
+
+
+def horizontal_speed(obs, env, bot):
+    return np.linalg.norm(obs[bot, env.layout["self_vel"]][[0, 2]])
+
+
+def test_use_slows_movement_in_the_same_tick(server):
+    with two_bots() as env:
+        env.step(zero_actions(2))
+        a = zero_actions(2)
+        a["forward"][:] = 1
+        a["use"][0] = 1                  # b0_0 raises its shield as it starts walking
+        obs = env.step(a).obs
+        assert 0 < horizontal_speed(obs, env, 0) < 0.5 * horizontal_speed(obs, env, 1)
+
+
+def test_walk_speed_matches_client(server):
+    with two_bots() as env:
+        env.step(zero_actions(2))
+        a = zero_actions(2)
+        a["forward"][:] = 1
+        a["strafe"][1] = 1               # b0_1 walks diagonally
+        positions = [env.step(a).obs[:, env.layout["self_pos"]] for _ in range(20)]
+        per_tick = np.linalg.norm(positions[19] - positions[9], axis=1) / 10
+        # 1.21.11 client: straight input is 0.98 (modifyInput) * 0.98 (applyInput); modifyInputSpeedForSquareMovement
+        # stretches a diagonal to length 1 before applyInput. Times 0.1 speed over (1 - 0.546 ground friction).
+        assert np.allclose(per_tick, [0.98 * 0.98 * 0.1 / (1 - 0.546), 0.98 * 0.1 / (1 - 0.546)], atol=0.002)
+
+
+def test_use_on_block_behind_entity_does_nothing(server):
+    with two_bots() as env:
+        env.step(zero_actions(2))
+        env.command("item replace entity b0_0 weapon.mainhand with minecraft:stone 16")
+        env.command("item replace entity b0_0 weapon.offhand with minecraft:air")
+        env.command("tp b0_0 0.5 100 -1.0 0 25")     # looks down at the floor 3.5 ahead, through b0_1
+        env.command("tp b0_1 0.5 100 1.5 180 0")
+        a = zero_actions(2)
+        a["use"][0] = 1
+        env.step(a)
+        assert env.command("execute if block 0 100 2 minecraft:air") == 1
+        env.command("tp b0_1 5.5 100 1.5 180 0")     # out of the way: the same click places stone
+        env.step(a)
+        assert env.command("execute if block 0 100 2 minecraft:stone") == 1

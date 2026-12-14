@@ -2,6 +2,7 @@ package dev.videoplayground.pvpbots.bot;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
@@ -18,6 +19,7 @@ import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.item.component.UseEffects;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -35,6 +37,7 @@ public final class ActionApplier {
 
     private ActionApplier() {}
 
+    /** Order follows the client's tick: Minecraft.handleKeybinds (attack, use), then LocalPlayer.aiStep (input, sprint, elytra). */
     public static void apply(FakeBot bot, BotAction a) {
         if (bot == null || !bot.isAlive()) return;
         ServerGamePacketListenerImpl net = bot.connection;
@@ -43,11 +46,18 @@ public final class ActionApplier {
             net.handleSetCarriedItem(new ServerboundSetCarriedItemPacket(a.hotbar()));
         }
         if (a.swapOffhand()) playerAction(net, ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND);
-        move(bot, net, a);
-        if (a.startElytra()) net.handlePlayerCommand(new ServerboundPlayerCommandPacket(bot, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
-        if (a.attack()) attack(bot, net, a.sneak());
-        if (a.use() == 1 && !bot.isUsingItem()) use(bot, net); // the client starts a use only when none is running
+        // handleKeybinds drops attack and use clicks while an item is in use; startAttack also waits out missTime.
+        boolean attack = a.attack() && !bot.isUsingItem() && bot.missTime <= 0
+            && !bot.cannotAttackWithItem(bot.getMainHandItem(), 0);
+        boolean use = a.use() == 1 && !bot.isUsingItem();
+        HitResult crosshair = attack || use ? crosshair(bot) : null;
+        if (attack) attack(bot, net, crosshair, a.sneak());
+        if (use) use(bot, net, crosshair);
         else if (a.use() == 2) playerAction(net, ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM);
+        move(bot, net, a);
+        if (a.startElytra() && !bot.isFallFlying() && !bot.onGround() && !bot.isPassenger() && !bot.onClimbable()) {
+            net.handlePlayerCommand(new ServerboundPlayerCommandPacket(bot, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+        }
     }
 
     private static void look(FakeBot bot, BotAction a) {
@@ -61,15 +71,17 @@ public final class ActionApplier {
         return Float.isFinite(degrees) ? Mth.clamp(degrees, -Limits.MAX_TURN_DEG, Limits.MAX_TURN_DEG) : 0f;
     }
 
-    /** LocalPlayer.aiStep's input rules. Positive strafe is right; vanilla's positive xxa is left. */
+    /** LocalPlayer.aiStep/modifyInput rules. Positive strafe is right; vanilla's positive xxa is left. */
     private static void move(FakeBot bot, ServerGamePacketListenerImpl net, BotAction a) {
         int forward = Integer.signum(a.forward()), strafe = Integer.signum(a.strafe());
         Input input = new Input(forward > 0, forward < 0, strafe < 0, strafe > 0, a.jump(), a.sneak(), a.sprint());
         if (!input.equals(bot.getLastClientInput())) net.handlePlayerInput(new ServerboundPlayerInputPacket(input)); // sets shift
         boolean using = bot.isUsingItem();
-        float scale = 1f;
+        float scale = 0.98f; // LivingEntity.applyInput scales by 0.98 again, on the client too
+        if (using && !bot.isPassenger()) scale *= bot.getUseItem().getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).speedMultiplier();
         if (a.sneak()) scale *= (float) bot.getAttributeValue(Attributes.SNEAKING_SPEED); // 0.3 unless Swift Sneak
-        if (using && !bot.isPassenger()) scale *= 0.2f;
+        // KeyboardInput normalizes the key vector; modifyInputSpeedForSquareMovement stretches a diagonal back toward the square.
+        if (forward != 0 && strafe != 0) scale = Math.min(scale * Mth.SQRT_OF_TWO, 1f) / Mth.SQRT_OF_TWO;
         bot.zza = forward * scale;
         bot.xxa = -strafe * scale;
         bot.setJumping(a.jump());
@@ -82,26 +94,45 @@ public final class ActionApplier {
         net.handlePlayerCommand(new ServerboundPlayerCommandPacket(bot, action));
     }
 
-    /** The client's crosshair pick (GameRenderer.pick) limited to entities within entity interaction range. */
-    private static void attack(FakeBot bot, ServerGamePacketListenerImpl net, boolean sneak) {
-        double range = bot.entityInteractionRange();
+    /**
+     * LocalPlayer.pick: one crosshair for both buttons. An entity nearer than the block under the crosshair wins; each
+     * counts only within its own interaction range. Null when nothing is in range.
+     */
+    // shortcut: ignores the ATTACK_RANGE item component (spears); revisit if a kit gets an item that has it
+    private static HitResult crosshair(FakeBot bot) {
+        double blockRange = bot.blockInteractionRange(), entityRange = bot.entityInteractionRange();
+        double max = Math.max(blockRange, entityRange);
         Vec3 eye = bot.getEyePosition();
-        Vec3 reach = bot.getViewVector(1f).scale(range);
-        HitResult block = bot.pick(range, 1f, false);
-        double maxSqr = block.getType() == HitResult.Type.MISS ? range * range : block.getLocation().distanceToSqr(eye);
+        HitResult block = bot.pick(max, 1f, false);
+        double blockSqr = block.getLocation().distanceToSqr(eye);
+        if (block.getType() != HitResult.Type.MISS) max = Math.sqrt(blockSqr);
+        Vec3 reach = bot.getViewVector(1f).scale(max);
         AABB sweep = bot.getBoundingBox().expandTowards(reach).inflate(1.0);
-        EntityHitResult hit = ProjectileUtil.getEntityHitResult(bot, eye, eye.add(reach), sweep, EntitySelector.CAN_BE_PICKED, maxSqr);
-        if (hit != null) net.handleInteract(ServerboundInteractPacket.createAttackPacket(hit.getEntity(), sneak));
-        else bot.resetAttackStrengthTicker();
+        EntityHitResult entity = ProjectileUtil.getEntityHitResult(bot, eye, eye.add(reach), sweep, EntitySelector.CAN_BE_PICKED, max * max);
+        if (entity != null && entity.getLocation().distanceToSqr(eye) < blockSqr) return within(entity, eye, entityRange);
+        return within(block, eye, blockRange);
+    }
+
+    private static HitResult within(HitResult hit, Vec3 eye, double range) {
+        return hit.getType() != HitResult.Type.MISS && hit.getLocation().closerThan(eye, range) ? hit : null;
+    }
+
+    /** Minecraft.startAttack. */
+    // shortcut: a block under the crosshair is not mined (no START_DESTROY_BLOCK); revisit if bots need to break blocks
+    private static void attack(FakeBot bot, ServerGamePacketListenerImpl net, HitResult crosshair, boolean sneak) {
+        if (crosshair instanceof EntityHitResult hit) {
+            net.handleInteract(ServerboundInteractPacket.createAttackPacket(hit.getEntity(), sneak));
+        } else if (crosshair == null) {
+            bot.missTime = 10;
+            bot.resetAttackStrengthTicker();
+        }
         net.handleAnimate(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
     }
 
     /** Minecraft.startUseItem: per hand, use on the block under the crosshair, then the item itself. */
-    private static void use(FakeBot bot, ServerGamePacketListenerImpl net) {
-        HitResult pick = bot.pick(bot.blockInteractionRange(), 1f, false);
-        BlockHitResult block = pick.getType() == HitResult.Type.BLOCK ? (BlockHitResult) pick : null;
+    private static void use(FakeBot bot, ServerGamePacketListenerImpl net, HitResult crosshair) {
         for (InteractionHand hand : InteractionHand.values()) {
-            if (block != null) {
+            if (crosshair instanceof BlockHitResult block) {
                 lastUseResult = InteractionResult.PASS;
                 net.handleUseItemOn(new ServerboundUseItemOnPacket(hand, block, 0));
                 if (lastUseResult.consumesAction() || lastUseResult instanceof InteractionResult.Fail) return;
