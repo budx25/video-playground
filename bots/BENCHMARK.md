@@ -2,9 +2,9 @@
 
 Measured with `python -m train.bench` (raw numbers: `bots/runs/bench.json`, not committed).
 
-**Machine:** RTX 3060 Laptop GPU, i5-12500H (16 threads), 24 GB RAM, Windows 11. Server JVM heap 12 GB. The GPU is not used by the server.
+**Machine:** RTX 3060 Laptop GPU, i5-12500H (16 threads), 24 GB RAM, Windows 11. Server JVM heap 12 GB. GPU use was not measured; the benchmark loop itself does no GPU work.
 
-**Method:** per configuration 200 warm-up steps, then 3000 measured steps, random actions (forward/strafe in {-1,0,1}, each flag 10%, use press/release 5% each, hotbar change 5%, turn U(-20,20) deg). An arena resets when any of its bots dies or after 600 ticks. Times are mean ms per step. `python` is the step wall time minus the server's three timings, so it includes the socket round trip and Python work. No configuration failed or ran out of memory. Memory use was not measured; the 20 GB limit in the plan is covered by the 12 GB heap cap (an out-of-memory crash would have been recorded as a failed configuration).
+**Method:** per configuration 200 warm-up steps, then 3000 measured steps, random actions (forward/strafe in {-1,0,1}, each flag 10%, use press/release 5% each, hotbar change 5%, turn U(-20,20) deg). An arena resets when any of its bots dies or after 600 ticks. Times are mean ms per step. `python` is the step wall time minus the server's three timings: Python work (random actions, encoding, decoding) plus the socket round trip. All configurations ran in sequence on one server, and the arenas' forced chunks were not released between them, so each later configuration also carried the loaded chunks of the earlier ones; this biases against the later configurations (8 x 10 ran last). No configuration failed or ran out of memory. Memory use was not measured; the 20 GB limit in the plan is covered by the 12 GB heap cap (an out-of-memory crash would have been recorded as a failed configuration).
 
 | arenas x bots | ticks/s | bot-steps/s | actions ms | tick ms | obs ms | python ms |
 |---|---|---|---|---|---|---|
@@ -19,7 +19,7 @@ Measured with `python -m train.bench` (raw numbers: `bots/runs/bench.json`, not 
 
 - **Best configuration: 8 arenas x 10 bots (5v5), 9047 bot-steps/s.** Best 1v1 layout: 16 arenas x 2, 7317 bot-steps/s.
 - **100 million bot-steps:** about 3.1 hours at 9047/s; about 3.8 hours at the best 1v1 layout (7317/s).
-- **These are upper bounds for the environment alone.** The benchmark loop uses random actions: no policy inference, no PPO or learning step, no GPU work. Real training will be slower by whatever the trainer costs. The `python` column is only action generation plus the socket round trip. Re-check every hours estimate and the month-limit conclusion below once the trainer exists (milestone 1).
+- **These are upper bounds for the environment alone.** The benchmark loop uses random actions: no policy inference, no PPO or learning step, no GPU work. Real training will be slower by whatever the trainer costs. The `python` column is only Python work (random actions, encoding, decoding) plus the socket round trip. Re-check every hours estimate and the month-limit conclusion below once the trainer exists (milestone 1).
 - 1v1 throughput peaks around 16 arenas and drops after that (cause not investigated). More arenas than 16 does not help.
 
 ## What dominates
