@@ -4,7 +4,7 @@ Project 1 of 3. Project 2 is the faction war (three armies, territory, attack an
 
 ## Intent
 
-Bots that fight in Minecraft Java 1.21.11 at a top level, the way skilled players do in big SMP PvP videos. That means using the modern tricks: wind charge + mace, elytra and chestplate swap into a mace dive, pearl + wind charge + mace, spear + mace, TNT minecart lit by a Flame crossbow, and more. The bots learn through reinforcement learning (RL). Later they become the soldiers in a three-faction war (Overworld, Nether, End), recorded and rendered as video.
+Bots that fight in Minecraft Java 1.21.11 at a top level, the way skilled players do in big SMP PvP videos. The armies fight with solid sword, axe and shield basics. Each faction's leader carries a signature move: wind charge + mace (Nether), elytra and chestplate swap into a mace dive (End), and a TNT minecart lit by a Flame Piercing crossbow (Overworld). The bots learn through reinforcement learning (RL). Later they become the soldiers in a three-faction war (Overworld, Nether, End), recorded and rendered as video.
 
 This is a long-term project. The person owning it chose real RL over hand-scripted bots.
 
@@ -18,15 +18,17 @@ This is a long-term project. The person owning it chose real RL over hand-script
 - **Scale:** this project covers fights from 1v1 up to about 5v5. Army-scale war is project 2.
 - **Fair information:** a bot knows only what a player in its place could know (see "What the brain sees").
 - **Time over money:** no deadline. Training runs on the owner's laptop only, with no cloud machines.
-- **Faction leaders** each have a signature weapon set (see "Faction kits").
+- **Faction kits:** the army has plain gear (diamond for the Overworld, netherite for the Nether and End). Only the leaders carry special weapons: TNT minecart + crossbow (Overworld), wind charge + mace (Nether), elytra + mace (End).
+- **Training on a dummy:** a combo is trained by performing it on a dummy, and counts as done once it's performed successfully there.
 
 ## Goals
 
-1. A brain that wins 1v1 fights against every scripted teacher and against its own older versions.
-2. The brain uses the listed combos on its own in free fights when they're the right move. Nothing scripted runs at fight time.
-3. Small team fights (2v2 to 5v5) with mixed faction kits.
-4. Every evaluation fight is saved as a replay (per-tick state of every entity), ready for project 3.
-5. The owner can join the server and fight or watch the bots in the normal game client.
+1. Every combo in section 5 passes the dummy bar (section 3), performed by the brain alone.
+2. A brain that wins 1v1 fights against every scripted teacher and against its own older versions.
+3. Leaders use their signature combo on their own in real fights when it's the right move. Nothing scripted runs at fight time.
+4. Small team fights (2v2 to 5v5) with mixed faction kits.
+5. Every evaluation fight is saved as a replay (per-tick state of every entity), ready for project 3.
+6. The owner can join the server and fight or watch the bots in the normal game client.
 
 ## Non-goals
 
@@ -89,7 +91,7 @@ Three parts: a **Fabric server mod** that runs the game as the training environm
 **Observation** (all relative to the bot, no pixels). **Fair information (owner's decision):** the bot knows only what a player in its place could know.
 - Other players and entities appear only when they're inside the bot's field of view (the game's default 70° vertical FOV at its current look direction) and line of sight isn't blocked by solid blocks. Each one the bot saw recently stays in memory as "last seen at this position, this many ticks ago", the way a player remembers.
 - Sounds a player would hear carry a direction and a rough distance, not an exact position: explosions, wind charge bursts, footsteps, crossbow shots, firework launches, shields blocking. This is what lets a player react to something behind them.
-- Of another player, it sees what the client shows: armor and held items, pose (sneaking, blocking, flying, riding), swing animations, the red hurt flash, totem pop particles, and potion effect particles. It does **not** see exact health, hunger or cooldowns. It sees only its own.
+- Of another player, it sees what the client shows: armor and held items, pose (sneaking, blocking, flying, riding), swing animations, the red hurt flash, and potion effect particles. It does **not** see exact health, hunger or cooldowns. It sees only its own.
 - Allies count the same way. No shared vision.
 
 The full list, all subject to those rules:
@@ -106,87 +108,79 @@ The brain handles any number of others with an attention-style set encoder, so t
 - Turn: yaw and pitch change from a set of bins, **capped** at a human-plausible turn speed. The exact cap is the builder's call, but it must stay a cap.
 - Attack, use item (press, hold, release, for crossbow, shield, spear charge, eating), hotbar slot 1-9 or keep, swap offhand.
 - Start elytra flight (the client's jump-while-falling action).
-- Inventory: at most one inventory click per tick (move an item to the hotbar or offhand, for totem refills). It goes through the vanilla inventory handler.
+- Inventory: at most one inventory click per tick (move an item to the hotbar or offhand, for restocking arrows, rails, minecarts, wind charges or fireworks). It goes through the vanilla inventory handler.
 
 Placing blocks and entities (rails, TNT minecart, obsidian, crystals, anchors, cobwebs, water) is just "use item" while looking at a block face. No special actions. Swapping chestplate and elytra uses the vanilla right-click-to-equip from the hotbar.
 
-### 3. Teachers
+### 3. Teachers and dummies
 
-Each teacher is a small Python state machine that reads the **same fair observation** and emits the **same actions** as the brain. Their games can then be copied directly. Teachers are also opponents in the self-play mix. Every teacher ships with a self-check: run in an arena, it lands its combo at least most of the time against a standing target.
+Each teacher is a small Python state machine that reads the **same fair observation** and emits the **same actions** as the brain. Their games can then be copied directly. Teachers are also opponents in self-play.
+
+**Dummy** (owner's decision: combos are trained and passed on a dummy). A dummy is a fake player that stands in an arena and never fights back. It wears the armor of the faction it represents, so damage is realistic. For the shield-disable drill, it holds a shield up.
+
+**When a combo counts as done** (owner's rule, designer's numbers). A combo is done when the brain performs it successfully on the dummy: every step in order, ending with the finishing hit landing (the smash connects, the cart explodes next to the dummy, and so on). One lucky success isn't enough. The bar is **at least 90 successes in 100 attempts**, from varied starting distances and angles, without the teacher's help. Each teacher has to clear the same bar first. That proves the combo works in 1.21.11 before the brain is asked to learn it.
 
 ### 4. Training stages
 
-1. **Imitation.** The brain copies the teachers on their drills (behavior cloning).
-2. **Drills with RL.** One drill per combo, with step rewards for each milestone, such as launch, height reached, then smash landed. PPO, with a pull toward the imitation policy that fades over time so skills aren't lost early.
-3. **Self-play league.** Fights against current and older versions of the brain plus the teachers. Kits are drawn from the three factions, team sizes grow from 1v1 to 5v5, and maps are drawn at random. The reward is mostly the outcome (win or loss, team kills), with a little shaping (damage dealt and taken). About a fifth of the time is still spent on drills, to cover the third anti-goal.
+1. **Imitation.** The brain copies the teachers performing each combo on the dummy (behavior cloning).
+2. **Dummy drills with RL.** One drill per combo, with step rewards for each part (for example: launch, height reached, smash landed). It trains until the combo passes the 90-of-100 bar above. PPO, with a pull toward the imitation policy that fades over time so skills aren't lost early.
+3. **Real fights (designer's reading, for the owner to confirm).** A dummy can't teach when to use a combo or how to fight someone who fights back, and the war needs both. Once a combo passes on the dummy, the brain fights its own older versions and the teachers, from 1v1 up to 5v5, on random maps with the faction kits below. The reward is mostly the outcome (win or loss, team kills), with a little shaping (damage dealt and taken). About a fifth of the time is still spent on dummy drills, so passed combos stay passed (the third anti-goal).
 
 Hyperparameters, network sizes and exact reward weights are left to the builder.
 
 ### 5. Combos to drill
 
-Every combo has a reward drill. The ones marked **T** also get a teacher. The steps come from community guides and still need testing in 1.21.11. That's what each teacher's self-check is for.
+Every combo here has a teacher and a dummy drill. The steps come from community guides and still need testing in 1.21.11. The teacher passing the dummy bar is that test.
 
-| Group | Combo | |
-|---|---|---|
-| Basics | Falling crit, sprint-reset (w-tap) knockback, strafing, shield blocking, axe hit to disable a shield | T |
-| Mace | Wind charge self-launch, then smash | T |
-| Mace | Wind Burst chain (smash, launched up, smash again) | |
-| Mace | Stun-slam: axe disables the shield, then mace on the next possible tick | T |
-| Air | Elytra and firework approach, swap elytra for chestplate in the air, mace dive | T |
-| Air | Ender pearl with a wind charge, then mace | T |
-| Spear | Velocity charge, Lunge jab to close distance, spear into a mace swap | T |
-| Spear | Charge on horseback | |
-| Explosives | Place rails and a TNT minecart, set it off with a Flame (Piercing) crossbow | T |
-| Explosives | End crystal placing and detonation | T |
-| Explosives | Respawn anchor charge and detonation (outside the Nether only) | |
-| Defense | Totem refill to offhand, golden apples, pearl escape, wind charge to knock an attacker away, cobweb or water against a mace | T (totem refill) |
-
-### 6. Faction kits (the designer's proposal)
-
-The owner chose different kits. The contents below are the designer's call and the owner can change them. Every faction has full armor, totems and golden apples.
-
-- **Overworld (ground army):** sword, axe, shield, mace (Breach) with wind charges, spear (Lunge) and a horse, crossbow (Flame, Piercing, Quick Charge), rails and TNT minecarts, cobwebs, water bucket.
-- **Nether (attackers):** netherite armor, axe and mace (Density) for stun-slam, fire resistance potions, respawn anchors and glowstone (which explode in the Overworld and End, where the Nether attacks), Flame crossbow, ender pearls.
-- **End (air army):** elytra and chestplate, fireworks, mace (Wind Burst), end crystals and obsidian, lots of ender pearls, wind charges, spear.
-
-**Leaders (owner's decision).** Each faction has a leader bot, run by the same shared brain, carrying a signature set. The weapons are the owner's. Which leader belongs to which faction is the designer's reading of the order they were given in, and the owner should confirm it:
-
-| Faction | Leader's signature set |
+| Who uses it | Combo |
 |---|---|
-| Overworld | Elytra + mace (elytra and chestplate swap, mace dive) |
-| Nether | Wind charge + spear + mace |
-| End | TNT minecart + crossbow with Flame and Piercing |
+| Everyone | **Basics:** falling crit, sprint-reset (w-tap) knockback, strafing, shield blocking, axe hit to disable a shield |
+| Nether leader | **Wind charge + mace:** wind charge self-launch, then smash on the way down |
+| End leader | **Elytra + mace:** take off with elytra and fireworks, swap elytra for chestplate in the air, mace dive onto the target |
+| Overworld leader | **TNT minecart + crossbow:** place rails and a TNT minecart, set it off with a crossbow using Flame and Piercing |
 
-The leader's kit is the faction kit plus the signature set. The three signature combos each have a teacher (section 5), so all three are covered by milestones 2 to 4.
+Earlier ideas that are now out of scope because no kit carries them: pearl + wind charge, spear combos, stun-slam, Wind Burst chains, end crystals, respawn anchors, cobwebs. Any of them can come back later as a new teacher and drill.
+
+### 6. Faction kits (owner's decision)
+
+Only the leaders carry special weapons. The army fights with plain gear.
+
+| Faction | Army | Leader |
+|---|---|---|
+| Overworld | Diamond gear | Diamond gear + TNT minecart, rails and a crossbow with Flame and Piercing (with arrows) |
+| Nether | Netherite gear | Netherite gear + mace and wind charges |
+| End | Netherite gear | Netherite gear + elytra and a mace (with fireworks for takeoff) |
+
+"Gear" means (designer's call): full armor, sword, axe, shield, and food (steak and a few golden apples). No totems. Leaders run on the same shared brain as the army, which sees the extra items in its inventory and uses them.
 
 ### 7. Replays
 
-Every evaluation fight writes a replay: per tick, every player's position, velocity, look, pose flags (sneaking, flying, blocking, swinging), held items, armor, health, plus every dynamic entity and an event list (hit, crit, smash, totem pop, explosion, death). The format is JSON lines. Converting replays into the Blender pipeline's input (today `demo/fight.py`'s per-tick snapshots) is project 3.
+Every evaluation fight writes a replay: per tick, every player's position, velocity, look, pose flags (sneaking, flying, blocking, swinging), held items, armor, health, plus every dynamic entity and an event list (hit, crit, smash, explosion, death). The format is JSON lines. Converting replays into the Blender pipeline's input (today `demo/fight.py`'s per-tick snapshots) is project 3.
 
 ### 8. Measuring progress
 
-- An Elo rating across brain versions and teachers, updated from league games.
-- Success rate per drill.
-- How often each combo appears in free fights, and how often it lands. This guards against the fourth anti-goal: a combo used often but landing rarely is a red flag.
-- Watching replays and fighting the bots in person.
+- **Dummy bar:** for each combo, successes out of 100 attempts. 90 or more means done.
+- **Elo rating** across brain versions and teachers, from real fights.
+- **How often each combo appears in real fights, and how often it lands.** A combo used often but landing rarely is a red flag for the fourth anti-goal.
+- Watching replays, and fighting the bots yourself in live mode.
 
-**What "wins" means (designer's call).** Goal 1 is judged in **mirror matches**, where both sides have the same kit, once for each faction kit. The brain wins if it takes at least 60% of 200 fights against each teacher and against the version from one milestone earlier. Cross-faction fights are reported as a 3×3 win-rate table. A lopsided matchup there doesn't fail goal 1. Balancing the kits belongs to project 2. Goal 3 uses the same 60%-of-200 bar, in team fights against the previous version.
+**What "wins" means in real fights (designer's call).** Goal 2 is judged in mirror matches, with the same kit on both sides, once for each faction. The brain wins if it takes at least 60% of 200 fights against each teacher and against the version from one milestone earlier. Fights between factions are reported as a 3×3 win-rate table. A lopsided matchup there doesn't fail goal 2. Balancing the kits belongs to project 2. Goal 4 uses the same 60%-of-200 bar, in team fights against the previous version.
 
 ## Milestones
 
-0. **Speed spike (go/no-go).** The mod with two fake players in lockstep, random actions, many arenas. Measure ticks per second for the whole system. Training time estimates come from this number. The owner has no deadline and no cloud budget, so this is a planning gate, not a deadline (designer's call). From the measured speed, estimate how long each later milestone takes on the laptop. If any milestone comes out longer than about a month of overnight runs, first speed up the server (fewer loaded chunks, smaller arenas, more arenas per world). If that isn't enough, split the milestone into smaller drill sets. No milestone is dropped.
-1. **Basics 1v1.** Sword, axe, shield, crit, w-tap. The brain beats the basics teacher.
-2. **Mace.** Wind charge launch and stun-slam.
-3. **Air and spear.** Pearl + wind charge, elytra dive, spear combos.
-4. **Explosives.** TNT minecart + Flame crossbow, crystals, anchors.
-5. **Teams and factions.** 2v2 up to 5v5 with all three faction kits.
+0. **Speed spike.** The mod with two fake players in lockstep, random actions, many arenas. Measure ticks per second for the whole system. Training time estimates come from this number. The owner has no deadline and no cloud budget, so this is a planning gate, not a deadline (designer's call). From the measured speed, estimate how long each later milestone takes on the laptop. If any milestone comes out longer than about a month of overnight runs, first speed up the server (fewer loaded chunks, smaller arenas, more arenas per world). If that isn't enough, split the milestone into smaller drill sets. No milestone is dropped.
+1. **Basics.** Each basic passes the dummy bar, then the brain beats the basics teacher 1v1 in diamond and netherite gear.
+2. **Nether leader: wind charge + mace.** Passes the dummy bar.
+3. **End leader: elytra + mace.** Passes the dummy bar.
+4. **Overworld leader: TNT minecart + crossbow.** Passes the dummy bar.
+5. **Real fights.** 1v1 up to 5v5 with all three faction kits and leaders. Leaders use their combos in fights, and those combos land.
 
 ## Where it lives
 
 A new top-level `bots/` folder:
 - `bots/mod/`: the Fabric mod (Gradle, Java 21)
-- `bots/train/`: the trainer, brain, league and replay writer (Python)
-- `bots/teachers/`: one file per teacher, each with its self-check
+- `bots/train/`: the trainer, brain, real-fight league and replay writer (Python)
+- `bots/teachers/`: one file per teacher, each with its dummy self-check
 - `bots/arenas/`: arena templates
 
 Run outputs (checkpoints, replays, logs) go in a git-ignored `bots/runs/`.
