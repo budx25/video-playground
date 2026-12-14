@@ -1,0 +1,50 @@
+// Adapted from fabric-carpet (branch 1.21.11) src/main/java/carpet/patches/EntityPlayerMPFake.java
+// MIT License, Copyright (c) gnembon
+package dev.videoplayground.pvpbots.bot;
+
+import com.mojang.authlib.GameProfile;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+
+/** A server-side player with no client. Its physics run in tick(), the way Carpet's fake player does. */
+public class FakeBot extends ServerPlayer {
+    private FakeBot(MinecraftServer server, ServerLevel level, GameProfile profile) {
+        super(server, level, profile, ClientInformation.createDefault());
+    }
+
+    public static FakeBot spawn(MinecraftServer server, ServerLevel level, String name, Vec3 pos, float yaw) {
+        GameProfile profile = new GameProfile(UUIDUtil.createOfflinePlayerUUID(name), name);
+        FakeBot bot = new FakeBot(server, level, profile);
+        bot.snapTo(pos.x, pos.y, pos.z, yaw, 0f); // placeNewPlayer adds the player where it already stands
+        server.getPlayerList().placeNewPlayer(new FakeConnection(), bot,
+            new CommonListenerCookie(profile, 0, bot.clientInformation(), false));
+        bot.setGameMode(GameType.SURVIVAL);
+        return bot;
+    }
+
+    public void despawn() {
+        level().getServer().getPlayerList().remove(this);
+    }
+
+    @Override
+    public void tick() {
+        // A real client's listener would do this; FakeConnection is never ticked by the network layer.
+        if (level().getServer().getTickCount() % 10 == 0) {
+            connection.resetPosition();
+            level().getChunkSource().move(this);
+        }
+        super.tick();
+        doTick();
+    }
+
+    @Override
+    public String getIpAddress() {
+        return "127.0.0.1";
+    }
+}

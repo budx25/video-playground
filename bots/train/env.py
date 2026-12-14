@@ -41,7 +41,7 @@ class BotEnv:
             self.close()
             raise
         fields = info.pop("fields", {})
-        self.layout = {name: slice(*bounds) for name, bounds in fields.items()}
+        self.layout = {name: slice(offset, offset + length) for name, (offset, length) in fields.items()}
         self.meta = info
 
     def _expect(self, msg_type: int) -> bytes:

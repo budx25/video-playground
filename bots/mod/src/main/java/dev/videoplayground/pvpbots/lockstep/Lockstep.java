@@ -2,11 +2,15 @@ package dev.videoplayground.pvpbots.lockstep;
 
 import dev.videoplayground.pvpbots.PvpBots;
 import dev.videoplayground.pvpbots.arena.ArenaManager;
+import dev.videoplayground.pvpbots.bot.FakeBot;
 import dev.videoplayground.pvpbots.bridge.Bridge;
 import dev.videoplayground.pvpbots.bridge.Protocol;
+import dev.videoplayground.pvpbots.obs.ObsBuilder;
+import dev.videoplayground.pvpbots.obs.ObsLayout;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -20,7 +24,6 @@ import net.minecraft.world.phys.Vec3;
 /** Blocks the server thread at the start of each tick until Python sends STEP; replies with OBS at the end. */
 public final class Lockstep {
     private static final boolean TRAIN = "train".equals(System.getenv("PVPBOTS_MODE"));
-    private static final String EMPTY_LAYOUT = "{\"fields\": {}}";
 
     private static Protocol.Config config;
     private static boolean dropping; // after a protocol error, ignore frames until the connection's DISCONNECTED
@@ -57,8 +60,10 @@ public final class Lockstep {
         if (!TRAIN || !stepped) return;
         stepped = false; // tickServer can leave through several returns; answer each STEP once
         float msTick = (System.nanoTime() - tickStartNanos) / 1e6f;
-        int nBots = ArenaManager.bots().size();
-        Bridge.send(Protocol.OBS, Protocol.encodeObs(server.getTickCount(), 0f, msTick, 0f, new float[nBots * 0]));
+        List<FakeBot> bots = ArenaManager.bots();
+        float[] obs = new float[bots.size() * ObsLayout.DIM];
+        for (int i = 0; i < bots.size(); i++) ObsBuilder.build(bots.get(i), i, obs, i * ObsLayout.DIM);
+        Bridge.send(Protocol.OBS, Protocol.encodeObs(server.getTickCount(), 0f, msTick, 0f, obs));
     }
 
     /** Returns true when the frame was a valid STEP. */
@@ -100,7 +105,7 @@ public final class Lockstep {
         ArenaManager.configure(server, next);
         server.tickRateManager().setTickRate(10000f);
         execute(server, "save-off");
-        Bridge.send(Protocol.READY, Protocol.encodeReady(0, EMPTY_LAYOUT));
+        Bridge.send(Protocol.READY, Protocol.encodeReady(ObsLayout.DIM, ObsLayout.JSON));
     }
 
     private static boolean step(MinecraftServer server, ByteBuffer payload) throws IOException {
@@ -119,10 +124,10 @@ public final class Lockstep {
         Bridge.send(Protocol.CMD_RESULT, Protocol.encodeCmdResult(outcome.result(), outcome.error()));
     }
 
-    private record CommandOutcome(int result, String error) {}
+    public record CommandOutcome(int result, String error) {}
 
     /** Runs a command as level 4. error is "" on success; result is the command's own integer result. */
-    private static CommandOutcome execute(MinecraftServer server, String command) {
+    public static CommandOutcome execute(MinecraftServer server, String command) {
         StringBuilder failure = new StringBuilder();
         int[] result = {0};
         boolean[] failed = {false};
