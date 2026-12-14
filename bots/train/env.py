@@ -59,6 +59,8 @@ class BotEnv:
         return result
 
     def step(self, actions: np.ndarray, reset=None) -> StepResult:
+        """Runs one server tick. Arenas flagged in `reset` are rebuilt first with fresh bots, and their bots' rows in
+        `actions` are ignored this tick (they were chosen for the episode that just ended)."""
         if reset is None:
             reset = np.zeros(self.n_arenas, dtype=bool)
         self.sock.sendall(protocol.encode_step(reset, actions))

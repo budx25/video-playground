@@ -43,8 +43,12 @@ public final class ArenaManager {
         }
     }
 
-    public static void clear() {
+    /** Despawns all bots and releases the arenas' forced chunks. */
+    public static void clear(MinecraftServer server) {
         for (int i = 0; i < bots.length; i++) despawn(i);
+        if (config != null) {
+            for (int arena = 0; arena < config.nArenas(); arena++) Arena.forceChunks(server.overworld(), arena, false);
+        }
         bots = new FakeBot[0];
         config = null;
     }

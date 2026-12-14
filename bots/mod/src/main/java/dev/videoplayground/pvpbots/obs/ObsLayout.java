@@ -30,10 +30,13 @@ public final class ObsLayout {
         Map.entry("others", K * ObsBuilder.OTHER),        // same arena only, nearest first, zero-padded
         Map.entry("entities", M * ObsBuilder.ENTITY),     // visible, within 32 blocks, nearest first
         Map.entry("voxels", 7 * 7 * 7),                   // BlockClasses; index ((dy+4)*7 + (dz+3))*7 + (dx+3)
+        // ev_damage_dealt and ev_kills are exact, which no player is told: for the reward only, never the policy input
+        // (READY's "reward_only"). With memory, per-hit damage would give away the opponent's exact health.
         Map.entry("ev_damage_dealt", 1),      // /20, since the last observation
         Map.entry("ev_damage_taken", 1),      // /20
         Map.entry("ev_died", 1),              // stays 1 until the arena resets
         Map.entry("ev_kills", 1));
+    static final List<String> REWARD_ONLY = List.of("ev_damage_dealt", "ev_kills");
     public static final List<String> ENTITY_TYPES = List.of("none", "arrow", "wind_charge", "firework_rocket",
         "ender_pearl", "tnt", "tnt_minecart", "minecart", "other");
 
@@ -50,7 +53,8 @@ public final class ObsLayout {
         }
         DIM = offset;
         JSON = "{\"fields\": {" + fields + "}, \"item_vocab\": " + names(ItemVocab.NAMES) + ", \"entity_types\": "
-            + names(ENTITY_TYPES) + ", \"block_classes\": " + names(BlockClasses.NAMES) + ", \"K\": " + K + ", \"M\": " + M + "}";
+            + names(ENTITY_TYPES) + ", \"block_classes\": " + names(BlockClasses.NAMES) + ", \"K\": " + K + ", \"M\": " + M
+            + ", \"reward_only\": " + names(REWARD_ONLY) + "}";
     }
 
     private ObsLayout() {}

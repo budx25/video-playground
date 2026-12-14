@@ -15,6 +15,7 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Input;
@@ -30,7 +31,7 @@ import net.minecraft.world.phys.Vec3;
  * Applies one bot's action for one tick the way a vanilla client would: look and movement input set the fields the
  * client sets, everything else goes through the server's own packet handlers.
  */
-// shortcut: server-side movement input approximates LocalPlayer (no auto-jump, no toggle sprint); revisit if a combo's movement differs from a real client
+// shortcut: server-side movement input approximates LocalPlayer (no auto-jump, no toggle or double-tap sprint); revisit if a combo's movement differs from a real client
 public final class ActionApplier {
     /** Result of the last ServerPlayerGameMode.useItem/useItemOn, set by ServerPlayerGameModeMixin (server thread only). */
     public static InteractionResult lastUseResult = InteractionResult.PASS;
@@ -43,8 +44,11 @@ public final class ActionApplier {
         ServerGamePacketListenerImpl net = bot.connection;
         // Read before hotbar and swap: on the server they stop a use, but the client still sees one this tick.
         boolean wasUsing = bot.isUsingItem();
+        // Entity data arriving since the last tick: a sprint hit's setSprinting(false) reaches the client this way.
+        if (bot.isSprinting() != bot.syncedSprinting) bot.clientSprinting = bot.syncedSprinting = bot.isSprinting();
         look(bot, a);
-        if (a.hotbar() >= 0 && a.hotbar() != bot.getInventory().getSelectedSlot()) {
+        // Above 8 counts as no change: vanilla would only log a warning for each such packet.
+        if (a.hotbar() >= 0 && a.hotbar() <= 8 && a.hotbar() != bot.getInventory().getSelectedSlot()) {
             net.handleSetCarriedItem(new ServerboundSetCarriedItemPacket(a.hotbar()));
         }
         if (a.swapOffhand()) playerAction(net, ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND);
@@ -57,7 +61,7 @@ public final class ActionApplier {
         if (use) use(bot, net, crosshair);
         else if (a.use() == 2) playerAction(net, ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM);
         if (!a.attack()) bot.missTime = 0; // continueAttack(false): the cooldown lasts only while the button is held
-        move(bot, net, a);
+        move(bot, net, a, wasUsing);
         if (a.startElytra() && !bot.isFallFlying() && !bot.onGround() && !bot.isPassenger() && !bot.onClimbable()) {
             net.handlePlayerCommand(new ServerboundPlayerCommandPacket(bot, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
         }
@@ -75,26 +79,54 @@ public final class ActionApplier {
     }
 
     /** LocalPlayer.aiStep/modifyInput rules. Positive strafe is right; vanilla's positive xxa is left. */
-    private static void move(FakeBot bot, ServerGamePacketListenerImpl net, BotAction a) {
+    private static void move(FakeBot bot, ServerGamePacketListenerImpl net, BotAction a, boolean wasUsing) {
         int forward = Integer.signum(a.forward()), strafe = Integer.signum(a.strafe());
         Input input = new Input(forward > 0, forward < 0, strafe < 0, strafe > 0, a.jump(), a.sneak(), a.sprint());
         if (!input.equals(bot.getLastClientInput())) net.handlePlayerInput(new ServerboundPlayerInputPacket(input)); // sets shift
-        boolean using = bot.isUsingItem();
+        // An offhand swap ends the use only on the server; the client sent the packet and still sees the use this tick.
+        boolean using = bot.isUsingItem() || (wasUsing && a.swapOffhand() && a.use() != 2);
+        UseEffects useEffects = bot.getUseItem().getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT);
         // The client's modifyInput applies 0.98 once; here LivingEntity.applyInput does, and moveRelative caps a
         // diagonal at length 1 as modifyInputSpeedForSquareMovement does.
         float scale = 1f;
-        if (using && !bot.isPassenger()) scale *= bot.getUseItem().getOrDefault(DataComponents.USE_EFFECTS, UseEffects.DEFAULT).speedMultiplier();
+        if (using && !bot.isPassenger()) scale *= useEffects.speedMultiplier();
         if (a.sneak()) scale *= (float) bot.getAttributeValue(Attributes.SNEAKING_SPEED); // 0.3 unless Swift Sneak
         bot.zza = forward * scale;
         bot.xxa = -strafe * scale;
         bot.setJumping(a.jump());
-        boolean startSprint = a.sprint() && forward > 0 && bot.getFoodData().getFoodLevel() > 6 && !using && !a.sneak();
-        if (startSprint && !bot.isSprinting()) sprint(bot, net, ServerboundPlayerCommandPacket.Action.START_SPRINTING);
-        else if (bot.isSprinting() && (forward <= 0 || bot.horizontalCollision)) sprint(bot, net, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING);
+        sprint(bot, net, a, forward > 0, using && !useEffects.canSprint());
     }
 
-    private static void sprint(FakeBot bot, ServerGamePacketListenerImpl net, ServerboundPlayerCommandPacket.Action action) {
-        net.handlePlayerCommand(new ServerboundPlayerCommandPacket(bot, action));
+    /**
+     * LocalPlayer.aiStep's sprint rules on the client's own sprint state, then sendIsSprintingIfNeeded: START/STOP go
+     * out only when that state differs from the last one sent. So after a sprint hit clears the server's flag, holding
+     * forward and sprint does not sprint again; the client must stop first (release forward).
+     */
+    // shortcut: isMovingSlowly is the sneak key (no crawling) and there is no double-tap sprint; revisit with trapdoor crawling
+    private static void sprint(FakeBot bot, ServerGamePacketListenerImpl net, BotAction a, boolean forward, boolean slowDueToUsingItem) {
+        boolean flying = bot.getAbilities().flying, underWater = bot.isUnderWater();
+        if (!bot.clientSprinting && forward && sprintingPossible(bot, flying) && !slowDueToUsingItem // canStartSprinting
+            && (!bot.isFallFlying() || underWater) && (!a.sneak() || underWater) && a.sprint()) {
+            bot.clientSprinting = true;
+        }
+        if (bot.clientSprinting && (bot.isSwimming()
+            ? !sprintingPossible(bot, true) || !bot.isInWater() || (!forward && !bot.onGround() && !a.sneak()) // shouldStopSwimSprinting
+            : !sprintingPossible(bot, flying) || !forward || (bot.horizontalCollision && !bot.minorHorizontalCollision))) { // shouldStopRunSprinting
+            bot.clientSprinting = false;
+        }
+        if (bot.clientSprinting == bot.sentSprinting) return;
+        bot.sentSprinting = bot.clientSprinting;
+        net.handlePlayerCommand(new ServerboundPlayerCommandPacket(bot, bot.clientSprinting
+            ? ServerboundPlayerCommandPacket.Action.START_SPRINTING : ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
+    }
+
+    /** LocalPlayer.isSprintingPossible; vehicleCanSprint's isLocalInstanceAuthoritative is "this bot steers it". */
+    private static boolean sprintingPossible(FakeBot bot, boolean flying) {
+        if (bot.isMobilityRestricted()) return false;
+        Entity vehicle = bot.getVehicle();
+        boolean able = vehicle != null ? vehicle.canSprint() && vehicle.getControllingPassenger() == bot
+            : bot.hasEnoughFoodToDoExhaustiveManoeuvres();
+        return able && (flying || !bot.isInShallowWater());
     }
 
     /**

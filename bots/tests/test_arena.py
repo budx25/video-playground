@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from train.env import BotEnv, zero_actions
+from train.env import BotEnv, CommandError, zero_actions
 
 pytestmark = pytest.mark.server
 
@@ -38,3 +38,22 @@ def test_unknown_kit_drops_connection(server):
         BotEnv(1, [(0, "no_such_kit")], launch=False)
     with BotEnv(1, [(0, "overworld_army")], launch=False) as env:
         assert env.step(zero_actions(1)).obs.shape == (1, env.obs_dim)
+
+
+def test_reset_ignores_this_steps_actions(server):
+    with BotEnv(1, [(0, "overworld_army"), (1, "overworld_army")], launch=False) as env:
+        fresh = env.step(zero_actions(2)).obs
+        a = zero_actions(2)
+        a["dyaw"][:] = 45
+        a["hotbar"][:] = 3
+        obs = env.step(a, reset=np.array([True])).obs
+        assert (obs[:, env.layout["self_selected_slot"]].argmax(axis=1) == 0).all()
+        assert np.allclose(obs[:, env.layout["self_yaw_sincos"]], fresh[:, env.layout["self_yaw_sincos"]], atol=1e-5)
+
+
+def test_clear_releases_forced_chunks(server):
+    with BotEnv(2, [], launch=False) as env:
+        assert env.command("forceload query 256 0") == 1     # arena 1
+    with BotEnv(1, [], launch=False) as env:
+        with pytest.raises(CommandError):
+            env.command("forceload query 256 0")

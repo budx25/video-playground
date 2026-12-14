@@ -51,3 +51,9 @@ def test_all_timings_reported(server):
         env.step(zero_actions(2))
         timings = env.step(zero_actions(2)).timings
         assert all(0 < t < 1e6 for t in timings), timings
+
+
+def test_ready_marks_reward_only_fields(server):
+    with BotEnv(1, [], launch=False) as env:
+        assert env.meta["reward_only"] == ["ev_damage_dealt", "ev_kills"]
+        assert all(name in env.layout for name in env.meta["reward_only"])

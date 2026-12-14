@@ -31,12 +31,17 @@ public final class Arena {
         return (float) Math.toDegrees(Math.atan2(Math.cos(angle), -Math.sin(angle)));
     }
 
+    static void forceChunks(ServerLevel level, int index, boolean forced) {
+        int x0 = index * SPACING - HALF, x1 = index * SPACING + HALF - 1;
+        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
+            for (int cz = -HALF >> 4; cz <= (HALF - 1) >> 4; cz++) level.setChunkForced(cx, cz, forced);
+        }
+    }
+
     static void build(MinecraftServer server, int index) {
         ServerLevel level = server.overworld();
         int x0 = index * SPACING - HALF, x1 = index * SPACING + HALF - 1, z0 = -HALF, z1 = HALF - 1;
-        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
-            for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) level.setChunkForced(cx, cz, true); // loads it now
-        }
+        forceChunks(level, index, true); // loads them now
         // Drops and projectiles from the last episode must not carry into the next one.
         AABB cell = new AABB(index * SPACING - SPACING / 2.0, level.getMinY(), -SPACING / 2.0,
             index * SPACING + SPACING / 2.0, level.getMaxY(), SPACING / 2.0);

@@ -75,7 +75,7 @@ public final class Lockstep {
     /** Returns true when the frame was a valid STEP. */
     private static boolean handle(MinecraftServer server, Protocol.Frame frame) {
         if (frame == Bridge.DISCONNECTED) {
-            dropClientState();
+            dropClientState(server);
             dropping = false;
             Bridge.disconnectHandled();
             return false;
@@ -94,19 +94,19 @@ public final class Lockstep {
         } catch (IOException | RuntimeException e) {
             PvpBots.LOGGER.warn("pvpbots protocol error, closing connection", e);
             dropping = true;
-            dropClientState();
+            dropClientState(server);
             Bridge.closeCurrent();
         }
         return false;
     }
 
-    private static void dropClientState() {
+    private static void dropClientState(MinecraftServer server) {
         config = null;
-        ArenaManager.clear();
+        ArenaManager.clear(server);
     }
 
     private static void configure(MinecraftServer server, Protocol.Config next) {
-        if (config != null) ArenaManager.clear();
+        if (config != null) ArenaManager.clear(server);
         config = next;
         ArenaManager.configure(server, next);
         server.tickRateManager().setTickRate(10000f);
@@ -123,7 +123,10 @@ public final class Lockstep {
             if (step.reset()[arena]) ArenaManager.reset(server, arena);
         }
         List<FakeBot> bots = ArenaManager.bots();
-        for (int i = 0; i < bots.size(); i++) ActionApplier.apply(bots.get(i), step.actions()[i]);
+        // The actions were chosen from the previous episode's observation; a fresh bot starts this tick without them.
+        for (int i = 0; i < bots.size(); i++) {
+            if (!step.reset()[ArenaManager.arenaOf(i)]) ActionApplier.apply(bots.get(i), step.actions()[i]);
+        }
         return true;
     }
 

@@ -11,6 +11,7 @@ RUN_DIR = MOD_DIR / "run"
 LOG_PATH = Path(__file__).resolve().parents[1] / "runs" / "server.log"
 
 SERVER_PROPERTIES = {
+    "server-ip": "127.0.0.1",
     "level-type": "minecraft\\:flat",
     "max-tick-time": "-1",
     "view-distance": "3",
@@ -69,6 +70,9 @@ def _port_accepts(port: int) -> bool:
 
 
 def launch(port: int = 25599, timeout_s: float = 900) -> subprocess.Popen:
+    if _port_accepts(port):
+        # Otherwise the wait below returns at once and BotEnv talks to whatever already listens there.
+        raise RuntimeError(f"port {port} is already in use (an old server still running?); stop it first")
     _check_eula()
     jdk = find_jdk21()
     RUN_DIR.mkdir(exist_ok=True)

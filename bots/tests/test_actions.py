@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from train.env import BotEnv, zero_actions
-from train.protocol import ATTACK, START_ELYTRA
+from train.env import BotEnv, CommandError, zero_actions
+from train.protocol import ATTACK, SPRINT, START_ELYTRA, SWAP_OFFHAND
 
 pytestmark = pytest.mark.server
 
@@ -189,3 +189,83 @@ def test_use_on_block_behind_entity_does_nothing(server):
         env.command("tp b0_1 5.5 100 1.5 180 0")     # out of the way: the same click places stone
         env.step(a)
         assert env.command("execute if block 0 100 2 minecraft:stone") == 1
+
+
+def test_offhand_swap_that_ends_a_use_still_slows_that_tick(server):
+    with two_bots() as env:
+        env.step(zero_actions(2))
+        a = zero_actions(2)
+        a["use"][0] = 1                  # b0_0 raises its shield
+        assert env.step(a).obs[0, env.layout["self_using_item"]][0] == 1
+        a = zero_actions(2)
+        a["forward"][:] = 1
+        a["flags"][0] = SWAP_OFFHAND     # the swap ends the use on the server, but the client still sees it
+        obs = env.step(a).obs
+        assert obs[0, env.layout["self_using_item"]][0] == 0
+        assert 0 < horizontal_speed(obs, env, 0) < 0.5 * horizontal_speed(obs, env, 1)
+
+
+def sprinting(env, bot):
+    """The server's sprint flag, which decides sprint knockback."""
+    try:
+        return env.command(f"execute as {bot} if predicate {{condition:'minecraft:entity_properties',"
+                           "entity:'this',predicate:{flags:{is_sprinting:true}}}") == 1
+    except CommandError as e:
+        assert "failed" in str(e).lower(), e
+        return False
+
+
+def sprint_hit_speeds(env, release_between):
+    """b0_0 holds forward + sprint and hits b0_1 twice, 21 ticks apart; returns b0_1's speed after each hit."""
+    env.step(zero_actions(2))
+    env.command("tp b0_0 0.5 100 -8 0 0")
+    run = zero_actions(2)
+    run["forward"][0] = 1
+    run["flags"][0] = SPRINT
+    hit = run.copy()
+    hit["flags"][0] = SPRINT | ATTACK
+    speeds = []
+    for _ in range(2):
+        env.command("tp b0_1 6.5 100 0.5")                   # out of the way
+        for i in range(20):
+            env.step(zero_actions(2) if release_between and i == 10 else run)
+        assert sprinting(env, "b0_0") != (bool(speeds) and not release_between)
+        env.command("execute as b0_1 at b0_0 run tp @s ~ ~ ~2.5 180 0")
+        speeds.append(horizontal_speed(env.step(hit).obs, env, 1))
+    return speeds
+
+
+def test_held_sprint_gives_one_sprint_hit(server):
+    with two_bots() as env:
+        first, second = sprint_hit_speeds(env, release_between=False)
+        assert second < 0.75 * first, (first, second)
+
+
+def test_forward_release_resets_sprint(server):
+    with two_bots() as env:
+        first, second = sprint_hit_speeds(env, release_between=True)
+        assert abs(second - first) < 0.1 * first, (first, second)
+
+
+def test_no_sprint_on_low_food(server):
+    with two_bots() as env:
+        env.step(zero_actions(2))
+        env.command("tp b0_1 0.5 100 12")                    # out of b0_0's path
+        run = zero_actions(2)
+        run["forward"][0] = 1
+        run["flags"][0] = SPRINT
+        for _ in range(3):
+            env.step(run)
+        assert sprinting(env, "b0_0")
+        env.command("effect give b0_0 minecraft:hunger infinite 255 true")
+        for _ in range(300):
+            env.command("tp b0_0 8.5 100 0.5")               # stays on the platform, keeps its rotation
+            if round(env.step(run).obs[0, env.layout["self_food"]][0] * 20) <= 6:
+                break
+        env.command("effect clear b0_0")
+        env.step(run)
+        assert not sprinting(env, "b0_0")                    # food 6 or less: a sprinting bot stops
+        env.step(zero_actions(2))
+        for _ in range(3):
+            env.step(run)
+        assert not sprinting(env, "b0_0")                    # and cannot start again

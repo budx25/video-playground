@@ -1,5 +1,5 @@
 // Adapted from fabric-carpet (branch 1.21.11) src/main/java/carpet/mixins/Connection_packetCounterMixin.java (setChannel)
-// MIT License, Copyright (c) gnembon
+// MIT License, Copyright (c) 2020 gnembon; full notice in THIRD_PARTY_NOTICES.md
 package dev.videoplayground.pvpbots.mixin;
 
 import io.netty.channel.Channel;

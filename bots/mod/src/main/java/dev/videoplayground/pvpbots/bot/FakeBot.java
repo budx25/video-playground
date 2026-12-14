@@ -1,5 +1,5 @@
 // Adapted from fabric-carpet (branch 1.21.11) src/main/java/carpet/patches/EntityPlayerMPFake.java
-// MIT License, Copyright (c) gnembon
+// MIT License, Copyright (c) 2020 gnembon; full notice in THIRD_PARTY_NOTICES.md
 package dev.videoplayground.pvpbots.bot;
 
 import com.mojang.authlib.GameProfile;
@@ -18,6 +18,12 @@ import net.minecraft.world.phys.Vec3;
 public class FakeBot extends ServerPlayer {
     /** Minecraft.missTime: ticks left before an attack click counts again after a miss. */
     public int missTime;
+    /** LocalPlayer's own isSprinting(), which the server's sprint flag only overwrites when the server changes it. */
+    public boolean clientSprinting;
+    /** LocalPlayer.wasSprinting: the state last sent with START/STOP_SPRINTING. */
+    public boolean sentSprinting;
+    /** The server's sprint flag as last synced to the client (entity data is sent to the player itself on change). */
+    public boolean syncedSprinting;
     public final Events events = new Events();
     /** Of the other players in this bot's arena, keyed by slot. */
     public final Memory memory;
@@ -53,6 +59,12 @@ public class FakeBot extends ServerPlayer {
         super.tick();
         doTick();
         if (missTime > 0) missTime--;
+    }
+
+    /** Player's protected check, for ActionApplier's port of LocalPlayer.isSprintingPossible. */
+    @Override
+    public boolean hasEnoughFoodToDoExhaustiveManoeuvres() {
+        return super.hasEnoughFoodToDoExhaustiveManoeuvres();
     }
 
     @Override

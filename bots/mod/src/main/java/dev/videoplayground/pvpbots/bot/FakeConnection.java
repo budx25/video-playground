@@ -1,5 +1,5 @@
 // Adapted from fabric-carpet (branch 1.21.11) src/main/java/carpet/patches/FakeClientConnection.java
-// MIT License, Copyright (c) gnembon
+// MIT License, Copyright (c) 2020 gnembon; full notice in THIRD_PARTY_NOTICES.md
 package dev.videoplayground.pvpbots.bot;
 
 import dev.videoplayground.pvpbots.mixin.ConnectionAccessor;
