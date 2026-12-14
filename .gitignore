@@ -15,3 +15,9 @@
 !/demo/*.py
 
 __pycache__/
+
+!/bots/
+/bots/mod/run/
+/bots/mod/build/
+/bots/mod/.gradle/
+/bots/runs/

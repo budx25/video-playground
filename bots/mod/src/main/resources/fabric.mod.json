@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "pvpbots",
+	"version": "${version}",
+	"name": "PvP Bots",
+	"description": "Lockstep training environment for RL PvP bots.",
+	"authors": ["video-playground"],
+	"license": "MIT",
+	"environment": "server",
+	"entrypoints": {
+		"server": ["dev.videoplayground.pvpbots.PvpBots"]
+	},
+	"mixins": ["pvpbots.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.18.3",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": ">=0.140.0"
+	}
+}
