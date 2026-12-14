@@ -1,3 +1,5 @@
+import time
+
 import numpy as np
 import pytest
 
@@ -88,9 +90,25 @@ def test_dead_bot_ignores_actions(server):
 def test_obs_finite_far_away(server):
     with two_bots() as env:
         env.command("tp b0_0 5000 300 5000")
+        env.command("tp b0_1 0.5 100 0.5 facing 5000 300 5000")   # looks toward the far bot
         for _ in range(50):
+            start = time.perf_counter()
             obs = env.step(zero_actions(2)).obs
+            assert time.perf_counter() - start < 1.0
+            assert others(env, obs, 1)[:, 1].sum() == 0                # too far to be seen
         assert np.isfinite(obs).all()
+
+
+def test_swing_seen_then_over(server):
+    with two_bots() as env:
+        face_off(env, -1.0, 1.5)
+        a = zero_actions(2)
+        a["flags"][1] = ATTACK               # b0_1 swings at b0_0
+        o = others(env, env.step(a).obs, 0)
+        assert o[0, :2].tolist() == [1, 1] and o[0, 16] == 1                  # visible, swinging
+        for _ in range(10):
+            obs = env.step(zero_actions(2)).obs
+        assert others(env, obs, 0)[0, 16] == 0
 
 
 def test_arenas_isolated(server):

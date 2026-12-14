@@ -10,6 +10,7 @@ import net.minecraft.world.phys.Vec3;
 public final class Visibility {
     private static final double TAN_H = Math.tan(Math.toRadians(51.2)), TAN_V = Math.tan(Math.toRadians(35));
     private static final double FEET_LIFT = 0.1; // so the floor the target stands on doesn't block the ray
+    private static final double MAX_RANGE = 128; // past any client's render distance; also keeps rays short
 
     private Visibility() {}
 
@@ -24,6 +25,8 @@ public final class Visibility {
     }
 
     public static boolean canSee(ServerPlayer viewer, Entity target) {
+        // clip() loads or generates every chunk the ray crosses; never cast toward far or unloaded targets.
+        if (viewer.distanceToSqr(target) > MAX_RANGE * MAX_RANGE || !viewer.level().isLoaded(target.blockPosition())) return false;
         Vec3 eye = viewer.getEyePosition();
         Vec3 feet = target.position();
         return sees(viewer, eye, target.getEyePosition()) || sees(viewer, eye, new Vec3(feet.x, feet.y + FEET_LIFT, feet.z));
