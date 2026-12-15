@@ -26,7 +26,7 @@ RL-trained Minecraft 1.21.11 PvP bots (Fabric server mod + Python trainer) for a
 
 ## Fixed before milestone 1 (branch pvp-bots-pre-m1)
 
-1. **Post-hit walk speed.** The bot's own movement (sprint speed modifier, sprint-jump, air control, swimming) now runs on `FakeBot.clientSprinting`; knockback, exhaustion and what others see keep the server flag. The attacker's 0.6 slowdown follows the client's local `Player.attack`.
+1. **Post-hit walk speed.** The bot's own movement (sprint speed modifier, sprint-jump, air control, swimming) now runs on `FakeBot.clientSprinting`; knockback, jump exhaustion and what others see keep the server flag. Movement exhaustion comes from `checkMovementStatistics` after each tick, on the server flag, as `handleMovePlayer` does. The attacker's 0.6 slowdown follows the client's local `Player.attack`. A resent shared-flags byte (sneak, fire, sprint) resets the client's local sprint, as on a real client.
 2. **Reward-only fields.** The trainer must feed the policy `env.policy_obs(obs)` (width `env.policy_dim`), which drops READY's `reward_only` fields; reward code uses the full obs.
 3. **Reset I/O.** Bots no longer save player data, stats or advancements, and their joins are not logged.
 
@@ -35,7 +35,12 @@ RL-trained Minecraft 1.21.11 PvP bots (Fabric server mod + Python trainer) for a
 - Each kill still logs a death message (one line per episode at most).
 - Arena 0's cleanup area covers the world origin. Shift arenas off the origin before live mode shares this world.
 - Sneak slowdown follows the sneak key, not the real crouch state (matters only under low ceilings or crawling).
-- While a bot's local sprint differs from the server's (forward held after a sprint hit), a real client's local flag is also reset whenever the server resends the shared-flags byte for another flag (sneak, fire, swimming); ActionApplier resets it only when the server's sprint bit changes.
+- If the server resends the movement-speed attribute while only the client sprints, a real client loses the sprint speed modifier; the bot keeps it. Matters only with speed-changing effects (none in phase-1 kits).
+- After a shared-flags resync, a real client keeps the sprint speed modifier until its next setSprinting; the bot drops it at once. Matters only for sneak (0.3x), fire or swimming flag changes.
+- Swimming and pose are computed on the client's sprint flag, so in water the server hitbox can be the smaller swimming one. No water in the arenas.
+- ActionApplier's client-side knockback check ignores riptide (no tridents in the kits).
+- Stats and advancement files written for bots before the save fix are still read on spawn (harmless I/O). Delete the bot files under `bots/mod/run/world/{playerdata,stats,advancements}` once by hand.
+- `test_arena`'s log check relies on a 2 s sleep for gradle's output and could flake.
 - On the exact tick of a hit, a bot can't use one rare sprint-restart input a client can.
 - No arm swing after a successful item use; spear attack range ignored (no kit has a spear yet).
 - Invisibility ignored (no potions in phase 1). Glass blocks sight, though a player sees through it.
