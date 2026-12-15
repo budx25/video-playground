@@ -44,6 +44,11 @@ class BotEnv:
         fields = info.pop("fields", {})
         self.layout = {name: slice(offset, offset + length) for name, (offset, length) in fields.items()}
         self.meta = info
+        keep = np.ones(self.obs_dim, dtype=bool)
+        for name in info.get("reward_only", []):
+            keep[self.layout[name]] = False
+        self._policy_columns = np.flatnonzero(keep)
+        self.policy_dim = len(self._policy_columns)
 
     def _expect(self, msg_type: int) -> bytes:
         got, payload = protocol.read_frame(self.sock)
@@ -67,6 +72,11 @@ class BotEnv:
         payload = self._expect(protocol.OBS)
         tick, timings, obs = protocol.decode_obs(payload, self.n_bots, self.obs_dim)
         return StepResult(tick, obs, timings)
+
+    def policy_obs(self, obs: np.ndarray) -> np.ndarray:
+        """The policy's input: obs without the reward_only fields (they would let a bot track an enemy's exact health).
+        Reward code uses the full obs from step()."""
+        return obs[:, self._policy_columns]
 
     def __enter__(self) -> "BotEnv":
         return self
