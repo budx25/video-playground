@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from train.env import BotEnv, CommandError, zero_actions
-from train.protocol import ATTACK, SPRINT, START_ELYTRA, SWAP_OFFHAND
+from train.protocol import ATTACK, JUMP, SPRINT, START_ELYTRA, SWAP_OFFHAND
 
 pytestmark = pytest.mark.server
 
@@ -269,3 +269,74 @@ def test_no_sprint_on_low_food(server):
         for _ in range(3):
             env.step(run)
         assert not sprinting(env, "b0_0")                    # and cannot start again
+
+
+def sprint_run(env, hit, jump_at=None, ticks_after=12):
+    """b0_0 holds forward + sprint for 20 ticks, then (if hit) hits b0_1 once and keeps running. Returns b0_0's
+    horizontal speed for the hit tick and each tick after; it jumps on tick jump_at after the hit."""
+    env.step(zero_actions(2))
+    env.command("tp b0_0 0.5 100 -12 0 0")
+    env.command("tp b0_1 6.5 100 0.5")                       # out of the way
+    run = zero_actions(2)
+    run["forward"][0] = 1
+    run["flags"][0] = SPRINT
+    for _ in range(20):
+        env.step(run)
+    a = run.copy()
+    if hit:
+        env.command("execute as b0_1 at b0_0 run tp @s ~ ~ ~2.5 180 0")
+        a["flags"][0] |= ATTACK
+    speeds = [horizontal_speed(env.step(a).obs, env, 0)]
+    env.command("tp b0_1 6.5 100 0.5")                       # knocked away; keep it out of b0_0's path
+    for i in range(ticks_after):
+        a = run.copy()
+        if i == jump_at:
+            a["flags"][0] |= JUMP
+        speeds.append(horizontal_speed(env.step(a).obs, env, 0))
+    return speeds
+
+
+def test_held_sprint_hit_keeps_sprint_speed(server):
+    with two_bots() as env:
+        base = sprint_run(env, hit=False)
+    with two_bots() as env:
+        hit = sprint_run(env, hit=True)
+    # The hit slows b0_0 to 0.6 once (twice would be about 0.65 of base). The client still holds forward + sprint, so
+    # it sprints again locally at once and speeds back up to sprint speed, though the server's flag stays off.
+    assert 0.72 < hit[0] / base[0] < 0.85, (hit, base)
+    assert np.allclose(hit[-3:], base[-3:], rtol=0.01), (hit, base)
+
+
+def test_sprint_jump_boost_after_held_sprint_hit(server):
+    with two_bots() as env:
+        base = sprint_run(env, hit=False, jump_at=10)
+    with two_bots() as env:
+        hit = sprint_run(env, hit=True, jump_at=10)
+    assert base[11] > base[10] + 0.1                         # the sprint-jump boost
+    assert abs(hit[11] - base[11]) < 0.02 * base[11], (hit, base)
+
+
+def sprint_along_wall(env, x, yaw):
+    """b0_0 sprints from (x, -10) at yaw towards a wall whose west face is at x = 3; returns the server's sprint flag."""
+    env.step(zero_actions(2))
+    env.command("fill 3 100 -16 3 101 15 minecraft:stone")
+    env.command(f"tp b0_0 {x} 100 -10 {yaw} 0")
+    env.command("tp b0_1 -6.5 100 0.5")
+    run = zero_actions(2)
+    run["forward"][0] = 1
+    run["flags"][0] = SPRINT
+    for _ in range(15):
+        env.step(run)
+    return sprinting(env, "b0_0")
+
+
+def test_glancing_wall_contact_keeps_sprint(server):
+    with two_bots() as env:
+        assert sprint_along_wall(env, 2.65, -5)               # 5 degrees into the wall: under the client's 8
+        pos = env.step(zero_actions(2)).obs[0, env.layout["self_pos"]]
+        assert pos[0] + 0.5 > 2.69                            # pressed against the wall (x is relative to 0.5)
+
+
+def test_head_on_wall_collision_stops_sprint(server):
+    with two_bots() as env:
+        assert not sprint_along_wall(env, 2.0, -90)

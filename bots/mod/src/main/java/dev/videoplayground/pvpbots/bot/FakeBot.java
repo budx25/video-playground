@@ -11,6 +11,7 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
@@ -24,6 +25,8 @@ public class FakeBot extends ServerPlayer {
     public boolean sentSprinting;
     /** The server's sprint flag as last synced to the client (entity data is sent to the player itself on change). */
     public boolean syncedSprinting;
+    /** The server's sprint flag while doTick shows clientSprinting (see tick); read by ServerPlayerMixin. */
+    public boolean serverSprinting;
     public final Events events = new Events();
     /** Of the other players in this bot's arena, keyed by slot. */
     public final Memory memory;
@@ -57,7 +60,13 @@ public class FakeBot extends ServerPlayer {
             level().getChunkSource().move(this);
         }
         super.tick();
+        // A client moves by its own sprint flag (speed modifier, sprint-jump, air control, swimming), while knockback,
+        // exhaustion and what other players see follow the server's. So the bot's own physics run on clientSprinting.
+        serverSprinting = isSprinting();
+        boolean local = clientSprinting != serverSprinting; // no toggle otherwise: it would resync the attribute each tick
+        if (local) setSprinting(clientSprinting);
         doTick();
+        if (local) setSprinting(serverSprinting);
         if (missTime > 0) missTime--;
     }
 
@@ -65,6 +74,17 @@ public class FakeBot extends ServerPlayer {
     @Override
     public boolean hasEnoughFoodToDoExhaustiveManoeuvres() {
         return super.hasEnoughFoodToDoExhaustiveManoeuvres();
+    }
+
+    /** LocalPlayer.isHorizontalCollisionMinor (Entity's is always false): under 8 degrees off the input, sprint goes on. */
+    @Override
+    protected boolean isHorizontalCollisionMinor(Vec3 movement) {
+        float yaw = getYRot() * ((float) Math.PI / 180f);
+        double sin = Mth.sin(yaw), cos = Mth.cos(yaw);
+        double x = xxa * cos - zza * sin, z = zza * cos + xxa * sin;
+        double inputSqr = Mth.square(x) + Mth.square(z), movementSqr = Mth.square(movement.x) + Mth.square(movement.z);
+        if (inputSqr < 1.0E-5f || movementSqr < 1.0E-5f) return false;
+        return Math.acos((x * movement.x + z * movement.z) / Math.sqrt(inputSqr * movementSqr)) < 0.13962634f;
     }
 
     @Override

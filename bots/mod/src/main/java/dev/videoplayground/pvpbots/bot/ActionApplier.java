@@ -19,6 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.component.UseEffects;
 import net.minecraft.world.phys.AABB;
@@ -156,12 +157,28 @@ public final class ActionApplier {
     // shortcut: a block under the crosshair is not mined (no START_DESTROY_BLOCK); revisit if bots need to break blocks
     private static void attack(FakeBot bot, ServerGamePacketListenerImpl net, HitResult crosshair, boolean sneak) {
         if (crosshair instanceof EntityHitResult hit) {
+            boolean slowed = clientKnockback(bot, hit.getEntity());
             net.handleInteract(ServerboundInteractPacket.createAttackPacket(hit.getEntity(), sneak));
+            if (slowed) {
+                bot.setDeltaMovement(bot.getDeltaMovement().multiply(0.6, 1.0, 0.6));
+                bot.clientSprinting = false; // aiStep then sprints again only if the client would
+            }
         } else if (crosshair == null) {
             bot.missTime = 10;
             bot.resetAttackStrengthTicker();
         }
         net.handleAnimate(new ServerboundSwingPacket(InteractionHand.MAIN_HAND));
+    }
+
+    /**
+     * Player.attack as the client runs it on a player it hits (MultiPlayerGameMode.attack; RemotePlayer.hurtClient is
+     * true): any knockback slows the attacker to 0.6 and ends its own sprint. On the client, knockback and damage count
+     * no enchantments, and the sprint bonus follows its own flag. The server skips this slowdown for a FakeBot (PlayerMixin).
+     */
+    private static boolean clientKnockback(FakeBot bot, Entity target) {
+        boolean sprintHit = bot.clientSprinting && bot.getAttackStrengthScale(0.5f) > 0.9f;
+        return target instanceof Player && bot.getAttributeValue(Attributes.ATTACK_DAMAGE) > 0
+            && (float) bot.getAttributeValue(Attributes.ATTACK_KNOCKBACK) / 2 + (sprintHit ? 0.5f : 0f) > 0;
     }
 
     /** Minecraft.startUseItem: per hand, use on the block under the crosshair, then the item itself. */
