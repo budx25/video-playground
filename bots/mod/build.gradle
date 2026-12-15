@@ -12,6 +12,8 @@ loom {
 		server {
 			runDir "run"
 			vmArgs "-Xmx12G"
+			// Extra mod jars for this run only (train/demo_record.py sets it for ServerReplay); ';'-separated paths.
+			if (System.getenv("PVPBOTS_ADD_MODS")) vmArg "-Dfabric.addMods=" + System.getenv("PVPBOTS_ADD_MODS")
 		}
 	}
 }

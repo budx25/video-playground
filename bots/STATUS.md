@@ -59,3 +59,7 @@ RL-trained Minecraft 1.21.11 PvP bots (Fabric server mod + Python trainer) for a
 3. Build: in `bots/mod`, run `gradlew build` with JDK 21.
 4. Run the server once, then accept the EULA yourself in `bots/mod/run/eula.txt`.
 5. Tests from `bots/`: `python -m pytest` (unit) and `python -m pytest -m server` (needs the server).
+
+## Recording a demo
+
+`python -m train.demo_record` (from `bots/`) runs a scripted 1v1 in arena 0 at real game speed and records it with ServerReplay (server-side, MIT). The script writes a `.mcpr` file under `bots/mod/run/recordings/chunks/pvpbots_demo/`, which opens in Replay Mod or Flashback on a 1.21.11 client. It needs `ServerReplay-3.3.1+1.21.11.jar` and `fabric-language-kotlin-1.14.4+kotlin.2.5.0.jar` (from Modrinth) in `bots/mod/run/replay-mods/`. They load only for this run, through `PVPBOTS_ADD_MODS`. The fighters are hand-scripted; this shows the environment, not learned skill.
