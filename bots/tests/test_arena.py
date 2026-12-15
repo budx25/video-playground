@@ -1,7 +1,11 @@
+import re
+import time
+
 import numpy as np
 import pytest
 
 from train.env import BotEnv, CommandError, zero_actions
+from train.server import LOG_PATH, RUN_DIR
 
 pytestmark = pytest.mark.server
 
@@ -57,3 +61,35 @@ def test_clear_releases_forced_chunks(server):
     with BotEnv(1, [], launch=False) as env:
         with pytest.raises(CommandError):
             env.command("forceload query 256 0")
+
+
+def saved_player_files():
+    world = RUN_DIR / "world"
+    return {p: p.stat().st_mtime_ns for d in ("playerdata", "stats", "advancements") for p in (world / d).glob("*")}
+
+
+def test_resets_save_no_player_files_and_log_no_joins(server):
+    before = saved_player_files()
+    log_start = LOG_PATH.stat().st_size
+    with BotEnv(1, [(0, "overworld_army"), (1, "overworld_army")], launch=False) as env:
+        for _ in range(5):
+            env.step(zero_actions(2), reset=np.array([True]))
+    with BotEnv(1, [], launch=False) as env:
+        env.step(zero_actions(0))                             # the last session's bots are gone by now
+    time.sleep(2)                                             # gradle forwards the server's output with a delay
+    assert saved_player_files() == before
+    log = LOG_PATH.read_bytes()[log_start:].decode("utf-8", "replace")
+    assert not re.search(r"b0_\d+(\[local\] logged in| joined the game| left the game)", log), log
+
+
+def test_reset_bot_starts_fresh(server):
+    with BotEnv(1, [(0, "overworld_army"), (1, "overworld_army")], launch=False) as env:
+        env.step(zero_actions(2))
+        env.command("effect give b0_0 minecraft:slowness infinite 1 true")
+        env.command("damage b0_0 6")
+        env.command("clear b0_0")
+        obs = env.step(zero_actions(2), reset=np.array([True])).obs
+        assert obs[0, env.layout["self_health"]][0] == 1.0
+        assert env.command("clear b0_0 minecraft:diamond_sword 0") == 1
+        with pytest.raises(CommandError):
+            env.command("effect clear b0_0")                  # no effects to remove
