@@ -48,6 +48,7 @@ RL-trained Minecraft 1.21.11 PvP bots (Fabric server mod + Python trainer) for a
 - Markers, dropped items and XP orbs use up entity slots in the observation.
 - A remembered enemy's velocity is relative to the bot's current velocity, not its velocity when last seen.
 - Bridge: reader thread dies on a Java Error; writes have no timeout; one handler error ends the whole session; the protocol allocates before size checks.
+- Arena loading wait after CONFIG has no tick limit: a chunk whose entities never load (e.g. a corrupt entity region file) leaves the server waiting until restart. Fix: count wait ticks and raise a protocol error past ~1200.
 - Tests: missing pitch/sneak/offhand action tests; benchmark smoke test skips reset and death; each benchmark configuration ran once with no variance.
 - Small per-tick allocations in visibility checks and the observation array.
 
