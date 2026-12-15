@@ -29,6 +29,7 @@ RL-trained Minecraft 1.21.11 PvP bots (Fabric server mod + Python trainer) for a
 1. **Post-hit walk speed.** The bot's own movement (sprint speed modifier, sprint-jump, air control, swimming) now runs on `FakeBot.clientSprinting`; knockback, jump exhaustion and what others see keep the server flag. Movement exhaustion comes from `checkMovementStatistics` after each tick, on the server flag, as `handleMovePlayer` does. The attacker's 0.6 slowdown follows the client's local `Player.attack`. A resent shared-flags byte (sneak, fire, sprint) resets the client's local sprint, as on a real client.
 2. **Reward-only fields.** The trainer must feed the policy `env.policy_obs(obs)` (width `env.policy_dim`), which drops READY's `reward_only` fields; reward code uses the full obs.
 3. **Reset I/O.** Bots no longer save player data, stats or advancements, and their joins are not logged.
+4. **First hits after a fresh launch.** Arena chunks' entities load off-thread; until then entity searches (crosshair picks, observations, the arena cleanup) skip those chunks, so early hits found no one. READY now waits until every arena chunk has its entities loaded and ticking, then builds the arenas and spawns the bots.
 
 ## Deferred items (known, not yet fixed)
 
@@ -46,7 +47,6 @@ RL-trained Minecraft 1.21.11 PvP bots (Fabric server mod + Python trainer) for a
 - Invisibility ignored (no potions in phase 1). Glass blocks sight, though a player sees through it.
 - Markers, dropped items and XP orbs use up entity slots in the observation.
 - A remembered enemy's velocity is relative to the bot's current velocity, not its velocity when last seen.
-- Rare: twice, hits didn't land in the first session after a fresh server launch. Next time, log the crosshair hit type and the victim's `invulnerableTime` and `isChangingDimension()`.
 - Bridge: reader thread dies on a Java Error; writes have no timeout; one handler error ends the whole session; the protocol allocates before size checks.
 - Tests: missing pitch/sneak/offhand action tests; benchmark smoke test skips reset and death; each benchmark configuration ran once with no variance.
 - Small per-tick allocations in visibility checks and the observation array.

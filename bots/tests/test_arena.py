@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from train.env import BotEnv, CommandError, zero_actions
+from train.protocol import ATTACK
 from train.server import LOG_PATH, RUN_DIR
 
 pytestmark = pytest.mark.server
@@ -93,3 +94,17 @@ def test_reset_bot_starts_fresh(server):
         assert env.command("clear b0_0 minecraft:diamond_sword 0") == 1
         with pytest.raises(CommandError):
             env.command("effect clear b0_0")                  # no effects to remove
+
+
+def test_first_step_in_newly_loaded_arena_can_hit(server):
+    # No other test uses arena 3, so this CONFIG loads its chunks. Their entity sections load asynchronously; until
+    # they do, entity searches (the crosshair pick, the observation) find nobody there. Seen after a fresh launch.
+    with BotEnv(4, [(0, "overworld_army"), (1, "overworld_army")], launch=False) as env:
+        x = 3 * 256 + 0.5
+        env.command(f"tp b3_0 {x} 100 -1.0 0 0")
+        env.command(f"tp b3_1 {x} 100 1.5 180 0")
+        a = zero_actions(8)
+        a["flags"][6] = ATTACK                                # b3_0 hits b3_1, 2.5 ahead, on the first step
+        env.step(a)
+        obs = env.step(zero_actions(8)).obs
+        assert obs[7, env.layout["self_health"]][0] < 1.0

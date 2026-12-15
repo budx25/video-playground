@@ -5,6 +5,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -36,6 +37,17 @@ public final class Arena {
         for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
             for (int cz = -HALF >> 4; cz <= (HALF - 1) >> 4; cz++) level.setChunkForced(cx, cz, forced);
         }
+    }
+
+    /** Whether every chunk of the arena has its entities loaded and ticking; entity searches skip chunks that don't. */
+    static boolean entitiesLoaded(ServerLevel level, int index) {
+        int x0 = index * SPACING - HALF, x1 = index * SPACING + HALF - 1;
+        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
+            for (int cz = -HALF >> 4; cz <= (HALF - 1) >> 4; cz++) {
+                if (!level.areEntitiesActuallyLoadedAndTicking(new ChunkPos(cx, cz))) return false;
+            }
+        }
+        return true;
     }
 
     static void build(MinecraftServer server, int index) {

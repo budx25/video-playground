@@ -26,7 +26,23 @@ public final class ArenaManager {
         run(server, "weather clear");
         config = next;
         bots = new FakeBot[next.nArenas() * next.botsPerArena()];
-        for (int arena = 0; arena < next.nArenas(); arena++) reset(server, arena);
+        for (int arena = 0; arena < next.nArenas(); arena++) Arena.forceChunks(server.overworld(), arena, true);
+    }
+
+    /**
+     * Whether the configured arenas' entities have loaded. They load off-thread after their chunks; until then entity
+     * searches (crosshair picks, observations, the arena cleanup) find nothing there.
+     */
+    public static boolean loaded(MinecraftServer server) {
+        for (int arena = 0; arena < config.nArenas(); arena++) {
+            if (!Arena.entitiesLoaded(server.overworld(), arena)) return false;
+        }
+        return true;
+    }
+
+    /** Builds every arena and spawns its bots; call once loaded() is true. */
+    public static void start(MinecraftServer server) {
+        for (int arena = 0; arena < config.nArenas(); arena++) reset(server, arena);
     }
 
     /** Despawns the arena's bots, rebuilds the platform, spawns fresh bots and applies their kits. */

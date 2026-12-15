@@ -29,6 +29,7 @@ public final class Lockstep {
     private static Protocol.Config config;
     private static boolean dropping; // after a protocol error, ignore frames until the connection's DISCONNECTED
     private static boolean stepped;
+    private static boolean awaitingArenas; // CONFIG done; READY waits until the arenas' entities have loaded
     private static long tickStartNanos;
     private static float msActions;
 
@@ -38,6 +39,16 @@ public final class Lockstep {
         if (!TRAIN) return;
         stepped = false;
         while (server.isRunning()) {
+            if (awaitingArenas) {
+                if (!ArenaManager.loaded(server)) return; // ticks with no bots until they have
+                awaitingArenas = false;
+                try {
+                    ArenaManager.start(server);
+                    Bridge.send(Protocol.READY, Protocol.encodeReady(ObsLayout.DIM, ObsLayout.JSON));
+                } catch (RuntimeException e) {
+                    protocolError(server, e);
+                }
+            }
             Protocol.Frame frame;
             try {
                 frame = Bridge.QUEUE.poll(50, TimeUnit.MILLISECONDS);
@@ -92,16 +103,21 @@ public final class Lockstep {
                 default -> throw new Protocol.ProtocolException("unexpected frame type " + frame.type());
             }
         } catch (IOException | RuntimeException e) {
-            PvpBots.LOGGER.warn("pvpbots protocol error, closing connection", e);
-            dropping = true;
-            dropClientState(server);
-            Bridge.closeCurrent();
+            protocolError(server, e);
         }
         return false;
     }
 
+    private static void protocolError(MinecraftServer server, Exception e) {
+        PvpBots.LOGGER.warn("pvpbots protocol error, closing connection", e);
+        dropping = true;
+        dropClientState(server);
+        Bridge.closeCurrent();
+    }
+
     private static void dropClientState(MinecraftServer server) {
         config = null;
+        awaitingArenas = false;
         ArenaManager.clear(server);
     }
 
@@ -111,7 +127,7 @@ public final class Lockstep {
         ArenaManager.configure(server, next);
         server.tickRateManager().setTickRate(10000f);
         execute(server, "save-off");
-        Bridge.send(Protocol.READY, Protocol.encodeReady(ObsLayout.DIM, ObsLayout.JSON));
+        awaitingArenas = true;
     }
 
     private static boolean step(MinecraftServer server, ByteBuffer payload) throws IOException {
