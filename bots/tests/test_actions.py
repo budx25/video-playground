@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from train.env import BotEnv, CommandError, zero_actions
-from train.protocol import ATTACK, JUMP, SPRINT, START_ELYTRA, SWAP_OFFHAND
+from train.protocol import ATTACK, JUMP, SNEAK, SPRINT, START_ELYTRA, SWAP_OFFHAND
 
 pytestmark = pytest.mark.server
 
@@ -215,8 +215,9 @@ def sprinting(env, bot):
         return False
 
 
-def sprint_hit_speeds(env, release_between):
-    """b0_0 holds forward + sprint and hits b0_1 twice, 21 ticks apart; returns b0_1's speed after each hit."""
+def sprint_hit_speeds(env, release_between, sneak_between=False):
+    """b0_0 holds forward + sprint and hits b0_1 twice, 21 ticks apart; returns b0_1's speed after each hit. Between
+    the hits it releases forward for a tick, or holds sneak (with forward + sprint) for two."""
     env.step(zero_actions(2))
     env.command("tp b0_0 0.5 100 -8 0 0")
     run = zero_actions(2)
@@ -224,12 +225,14 @@ def sprint_hit_speeds(env, release_between):
     run["flags"][0] = SPRINT
     hit = run.copy()
     hit["flags"][0] = SPRINT | ATTACK
+    sneak = run.copy()
+    sneak["flags"][0] = SPRINT | SNEAK
     speeds = []
     for _ in range(2):
         env.command("tp b0_1 6.5 100 0.5")                   # out of the way
         for i in range(20):
-            env.step(zero_actions(2) if release_between and i == 10 else run)
-        assert sprinting(env, "b0_0") != (bool(speeds) and not release_between)
+            env.step(zero_actions(2) if release_between and i == 10 else sneak if sneak_between and i in (10, 11) else run)
+        assert sprinting(env, "b0_0") != (bool(speeds) and not (release_between or sneak_between))
         env.command("execute as b0_1 at b0_0 run tp @s ~ ~ ~2.5 180 0")
         speeds.append(horizontal_speed(env.step(hit).obs, env, 1))
     return speeds
@@ -244,6 +247,14 @@ def test_held_sprint_gives_one_sprint_hit(server):
 def test_forward_release_resets_sprint(server):
     with two_bots() as env:
         first, second = sprint_hit_speeds(env, release_between=True)
+        assert abs(second - first) < 0.1 * first, (first, second)
+
+
+def test_sneak_resets_sprint_after_held_sprint_hit(server):
+    with two_bots() as env:
+        # The sneak press changes the server's shared-flags byte; the client copies it a tick later (sprint bit off) and,
+        # still sneaking, cannot sprint again, so it sends STOP; releasing sneak sends START.
+        first, second = sprint_hit_speeds(env, release_between=False, sneak_between=True)
         assert abs(second - first) < 0.1 * first, (first, second)
 
 
@@ -340,3 +351,48 @@ def test_glancing_wall_contact_keeps_sprint(server):
 def test_head_on_wall_collision_stops_sprint(server):
     with two_bots() as env:
         assert not sprint_along_wall(env, 2.0, -90)
+
+
+def exhaustion(env, bot="b0_0"):
+    return env.command(f"data get entity {bot} foodExhaustionLevel 1000") / 1000
+
+
+def run_for_exhaustion(env, flags, ticks=20):
+    """b0_0 runs forward with flags for ticks; returns (exhaustion gained, horizontal distance)."""
+    env.step(zero_actions(2))
+    env.command("tp b0_0 0.5 100 -12 0 0")
+    env.command("tp b0_1 6.5 100 0.5")
+    p0 = env.step(zero_actions(2)).obs[0, env.layout["self_pos"]]
+    e0 = exhaustion(env)
+    a = zero_actions(2)
+    a["forward"][0] = 1
+    a["flags"][0] = flags
+    for _ in range(ticks):
+        obs = env.step(a).obs
+    p1 = obs[0, env.layout["self_pos"]]
+    return exhaustion(env) - e0, float(np.linalg.norm((p1 - p0)[[0, 2]]))
+
+
+def test_sprint_exhaustion_follows_distance(server):
+    with two_bots() as env:
+        gained, distance = run_for_exhaustion(env, SPRINT)
+        assert distance > 4
+        assert abs(gained - 0.1 * distance) < 0.05 * 0.1 * distance, (gained, distance)   # 0.1 per metre
+
+
+def test_walk_exhaustion_is_none(server):
+    with two_bots() as env:
+        gained, distance = run_for_exhaustion(env, 0)
+        assert distance > 3
+        assert gained < 0.005, gained
+
+
+def test_sprint_jump_exhaustion_counts_once(server):
+    with two_bots() as env:
+        run_for_exhaustion(env, SPRINT)
+        e0 = exhaustion(env)
+        a = zero_actions(2)
+        a["forward"][0] = 1
+        a["flags"][0] = SPRINT | JUMP
+        assert env.step(a).obs[0, env.layout["self_vel"]][1] > 0   # left the ground: no ground-movement exhaustion
+        assert abs(exhaustion(env) - e0 - 0.2) < 0.005, exhaustion(env) - e0

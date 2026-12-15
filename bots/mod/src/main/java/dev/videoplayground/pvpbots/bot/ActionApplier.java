@@ -45,8 +45,13 @@ public final class ActionApplier {
         ServerGamePacketListenerImpl net = bot.connection;
         // Read before hotbar and swap: on the server they stop a use, but the client still sees one this tick.
         boolean wasUsing = bot.isUsingItem();
-        // Entity data arriving since the last tick: a sprint hit's setSprinting(false) reaches the client this way.
-        if (bot.isSprinting() != bot.syncedSprinting) bot.clientSprinting = bot.syncedSprinting = bot.isSprinting();
+        // Entity data sent last tick: the client copies the whole shared-flags byte, so a sprint hit's setSprinting(false)
+        // and any other flag change (a sneak press, fire) reset its own sprint flag to the server's. Compared by value:
+        // FakeBot.tick's sprint toggle changes nothing a client would see.
+        if (bot.sentFlags != bot.syncedFlags) {
+            bot.syncedFlags = bot.sentFlags;
+            bot.clientSprinting = (bot.sentFlags & 1 << 3) != 0; // Entity.FLAG_SPRINTING
+        }
         look(bot, a);
         // Above 8 counts as no change: vanilla would only log a warning for each such packet.
         if (a.hotbar() >= 0 && a.hotbar() <= 8 && a.hotbar() != bot.getInventory().getSelectedSlot()) {

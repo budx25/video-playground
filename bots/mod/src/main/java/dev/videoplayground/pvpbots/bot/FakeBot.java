@@ -23,8 +23,10 @@ public class FakeBot extends ServerPlayer {
     public boolean clientSprinting;
     /** LocalPlayer.wasSprinting: the state last sent with START/STOP_SPRINTING. */
     public boolean sentSprinting;
-    /** The server's sprint flag as last synced to the client (entity data is sent to the player itself on change). */
-    public boolean syncedSprinting;
+    /** The shared-flags byte as sent this tick: ChunkMap.tick sends changed entity data, to the player too, before entities tick. */
+    public byte sentFlags;
+    /** The shared-flags byte the client last copied (it applies the whole byte, sprint bit included). */
+    public byte syncedFlags;
     /** The server's sprint flag while doTick shows clientSprinting (see tick); read by ServerPlayerMixin. */
     public boolean serverSprinting;
     public final Events events = new Events();
@@ -59,14 +61,18 @@ public class FakeBot extends ServerPlayer {
             connection.resetPosition();
             level().getChunkSource().move(this);
         }
+        sentFlags = entityData.get(DATA_SHARED_FLAGS_ID);
         super.tick();
         // A client moves by its own sprint flag (speed modifier, sprint-jump, air control, swimming), while knockback,
         // exhaustion and what other players see follow the server's. So the bot's own physics run on clientSprinting.
         serverSprinting = isSprinting();
         boolean local = clientSprinting != serverSprinting; // no toggle otherwise: it would resync the attribute each tick
+        double x0 = getX(), y0 = getY(), z0 = getZ();
         if (local) setSprinting(clientSprinting);
         doTick();
         if (local) setSprinting(serverSprinting);
+        // handleMovePlayer's movement stats and exhaustion, on the server's sprint flag.
+        checkMovementStatistics(getX() - x0, getY() - y0, getZ() - z0);
         if (missTime > 0) missTime--;
     }
 
