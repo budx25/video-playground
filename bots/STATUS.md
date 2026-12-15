@@ -24,17 +24,18 @@ RL-trained Minecraft 1.21.11 PvP bots (Fabric server mod + Python trainer) for a
 | 0: training environment + speed benchmark | Done, merged to main 2026-12-14 |
 | 1 onwards (imitation, dummy drills, RL, self-play) | Not planned yet. Owner reviews BENCHMARK.md first. |
 
-## Must fix before milestone 1 training starts
+## Fixed before milestone 1 (branch pvp-bots-pre-m1)
 
-1. **Post-hit walk speed.** Bot movement, sprint-jump and swimming follow the server's sprint flag. After a sprint hit with forward and sprint still held, a real client keeps sprint speed locally but the bot drops to walk speed. Fix: drive the sprint speed modifier, jump boost and swimming check from `FakeBot.clientSprinting`; keep the server flag for knockback and exhaustion.
-2. **Reward-only fields.** `ev_damage_dealt` and `ev_kills` are listed in READY's `reward_only`. The trainer must use them for reward and keep them out of the policy's input, or the bot can track an enemy's exact health.
+1. **Post-hit walk speed.** The bot's own movement (sprint speed modifier, sprint-jump, air control, swimming) now runs on `FakeBot.clientSprinting`; knockback, exhaustion and what others see keep the server flag. The attacker's 0.6 slowdown follows the client's local `Player.attack`.
+2. **Reward-only fields.** The trainer must feed the policy `env.policy_obs(obs)` (width `env.policy_dim`), which drops READY's `reward_only` fields; reward code uses the full obs.
+3. **Reset I/O.** Bots no longer save player data, stats or advancements, and their joins are not logged.
 
 ## Deferred items (known, not yet fixed)
 
-- Every arena reset saves player data and logs a join line; `bots/runs/server.log` grows without limit. Fix before multi-day runs.
+- Each kill still logs a death message (one line per episode at most).
 - Arena 0's cleanup area covers the world origin. Shift arenas off the origin before live mode shares this world.
 - Sneak slowdown follows the sneak key, not the real crouch state (matters only under low ceilings or crawling).
-- Touching any wall stops a bot's sprint; a real client keeps sprinting on glancing contact (port `LocalPlayer.isHorizontalCollisionMinor` to FakeBot).
+- While a bot's local sprint differs from the server's (forward held after a sprint hit), a real client's local flag is also reset whenever the server resends the shared-flags byte for another flag (sneak, fire, swimming); ActionApplier resets it only when the server's sprint bit changes.
 - On the exact tick of a hit, a bot can't use one rare sprint-restart input a client can.
 - No arm swing after a successful item use; spear attack range ignored (no kit has a spear yet).
 - Invisibility ignored (no potions in phase 1). Glass blocks sight, though a player sees through it.
