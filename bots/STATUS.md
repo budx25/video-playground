@@ -34,7 +34,7 @@ RL-trained Minecraft 1.21.11 PvP bots (Fabric server mod + Python trainer) for a
 
 - Each kill still logs a death message (one line per episode at most).
 - Arena 0's cleanup area covers the world origin. Shift arenas off the origin before live mode shares this world.
-- Sneak slowdown follows the sneak key, not the real crouch state (matters only under low ceilings or crawling).
+- Sneak slowdown and the sprint-start check follow last tick's sneak key, as the client's `crouching` does, but skip its pose checks: crawling and low ceilings (`isVisuallyCrawling`, can't fit standing or crouching) are not modelled.
 - If the server resends the movement-speed attribute while only the client sprints, a real client loses the sprint speed modifier; the bot keeps it. Matters only with speed-changing effects (none in phase-1 kits).
 - After a shared-flags resync, a real client keeps the sprint speed modifier until its next setSprinting; the bot drops it at once. Matters only for sneak (0.3x), fire or swimming flag changes.
 - Swimming and pose are computed on the client's sprint flag, so in water the server hitbox can be the smaller swimming one. No water in the arenas.

@@ -27,6 +27,11 @@ public class FakeBot extends ServerPlayer {
     public byte sentFlags;
     /** The shared-flags byte the client last copied (it applies the whole byte, sprint bit included). */
     public byte syncedFlags;
+    /**
+     * Last tick's sneak key: LocalPlayer.aiStep sets crouching (isMovingSlowly) from isShiftKeyDown before ClientInput.tick
+     * reads this tick's keys, and handleKeybinds sends the attack packet's shift flag before aiStep.
+     */
+    public boolean prevSneak;
     /** The server's sprint flag while doTick shows clientSprinting (see tick); read by ServerPlayerMixin. */
     public boolean serverSprinting;
     public final Events events = new Events();

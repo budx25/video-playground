@@ -63,7 +63,7 @@ public final class ActionApplier {
             && !bot.cannotAttackWithItem(bot.getMainHandItem(), 0);
         boolean use = a.use() == 1 && !wasUsing;
         HitResult crosshair = attack || use ? crosshair(bot) : null;
-        if (attack) attack(bot, net, crosshair, a.sneak());
+        if (attack) attack(bot, net, crosshair, bot.prevSneak);
         if (use) use(bot, net, crosshair);
         else if (a.use() == 2) playerAction(net, ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM);
         if (!a.attack()) bot.missTime = 0; // continueAttack(false): the cooldown lasts only while the button is held
@@ -96,11 +96,12 @@ public final class ActionApplier {
         // diagonal at length 1 as modifyInputSpeedForSquareMovement does.
         float scale = 1f;
         if (using && !bot.isPassenger()) scale *= useEffects.speedMultiplier();
-        if (a.sneak()) scale *= (float) bot.getAttributeValue(Attributes.SNEAKING_SPEED); // 0.3 unless Swift Sneak
+        if (bot.prevSneak) scale *= (float) bot.getAttributeValue(Attributes.SNEAKING_SPEED); // 0.3 unless Swift Sneak
         bot.zza = forward * scale;
         bot.xxa = -strafe * scale;
         bot.setJumping(a.jump());
         sprint(bot, net, a, forward > 0, using && !useEffects.canSprint());
+        bot.prevSneak = a.sneak();
     }
 
     /**
@@ -108,11 +109,11 @@ public final class ActionApplier {
      * out only when that state differs from the last one sent. So after a sprint hit clears the server's flag, holding
      * forward and sprint does not sprint again; the client must stop first (release forward).
      */
-    // shortcut: isMovingSlowly is the sneak key (no crawling) and there is no double-tap sprint; revisit with trapdoor crawling
+    // shortcut: isMovingSlowly is last tick's sneak key (no crawling, no flying/swimming/pose checks) and there is no double-tap sprint; revisit with trapdoor crawling
     private static void sprint(FakeBot bot, ServerGamePacketListenerImpl net, BotAction a, boolean forward, boolean slowDueToUsingItem) {
         boolean flying = bot.getAbilities().flying, underWater = bot.isUnderWater();
         if (!bot.clientSprinting && forward && sprintingPossible(bot, flying) && !slowDueToUsingItem // canStartSprinting
-            && (!bot.isFallFlying() || underWater) && (!a.sneak() || underWater) && a.sprint()) {
+            && (!bot.isFallFlying() || underWater) && (!bot.prevSneak || underWater) && a.sprint()) {
             bot.clientSprinting = true;
         }
         if (bot.clientSprinting && (bot.isSwimming()
